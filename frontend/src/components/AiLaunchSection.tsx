@@ -39,6 +39,7 @@ const GPT_DESTINATION =
   import.meta.env.VITE_GPT_DESTINATION_URL?.trim() || DEFAULT_GPT_DESTINATION;
 
 const AI_DESTINATIONS = {
+  chatgpt: "https://chatgpt.com",
   claude: "https://claude.ai"
 };
 
@@ -66,7 +67,7 @@ const SUPPORTED_FEATURES = [
   {
     id: "rules-create",
     label: "Rules 생성",
-    description: "대화를 통해 자동화 룰 초안을 만들고 기기/방 정보 검증을 거쳐 사용자 승인 하에 등록합니다. 오류 발생 시 AI가 에러를 스스로 분석해 자동으로 룰을 수정합니다."
+    description: "대화로 자동화 룰 초안을 만들고 기기 정보를 확인한 뒤 사용자 승인 하에 등록합니다. 오류가 나면 수정안을 보여주고 다시 확인받아 적용합니다."
   },
   {
     id: "rules-update",
@@ -85,11 +86,18 @@ const SUPPORTED_FEATURES = [
   }
 ];
 
-const CLAUDE_SETUP_STEPS = [
+const SETUP_STEPS = {
+  chatgpt: [
+    "ChatGPT의 Plugins(또는 Apps)에서 사용 중인 Rules Copilot을 열고 연결하세요.",
+    "직접 연결하는 경우 사용자 지정 MCP 서버 추가 화면에 아래 주소를 입력하세요. 이 메뉴의 사용 가능 여부는 계정과 워크스페이스 권한에 따라 다릅니다.",
+    "열린 Copilot 화면에서 접근을 승인한 뒤, 대화에서 Rules Copilot을 선택하고 ‘연결 상태를 확인해 줘’라고 요청하세요."
+  ],
+  claude: [
   "Claude에서 'connector 추가 - 커스텀 커넥터 추가' 화면을 엽니다.",
   "원격 MCP 서버 URL에 아래 주소를 붙여넣습니다.",
-  "연결 버튼을 누르고 연결 승인을 하면 연결이 완료됩니다."
-];
+  "연결 승인을 마친 뒤 대화에서 커넥터를 사용하도록 선택하고 ‘연결 상태를 확인해 줘’라고 요청하세요."
+  ]
+};
 
 interface AiLaunchSectionProps {
   connected: boolean;
@@ -97,7 +105,9 @@ interface AiLaunchSectionProps {
 
 export default function AiLaunchSection({ connected }: AiLaunchSectionProps) {
   const [activeFeature, setActiveFeature] = useState<string | null>(null);
-  const [showClaudeGuide, setShowClaudeGuide] = useState(false);
+  const [guide, setGuide] = useState<"chatgpt" | "claude" | null>(null);
+  const guideName = guide === "chatgpt" ? "ChatGPT" : "Claude";
+  const dialogRef = useRef<HTMLDivElement>(null);
   const [copyMessage, setCopyMessage] = useState("");
   const [isHoverSupported, setIsHoverSupported] = useState(false);
   const [bubbleStyle, setBubbleStyle] = useState<React.CSSProperties>({
@@ -151,19 +161,38 @@ export default function AiLaunchSection({ connected }: AiLaunchSectionProps) {
   }, []);
 
   useEffect(() => {
-    if (!showClaudeGuide) {
+    if (!guide) {
       return;
     }
 
+    const previousFocus = document.activeElement as HTMLElement | null;
+    setCopyMessage("");
+    dialogRef.current?.querySelector<HTMLButtonElement>("button")?.focus();
     function closeOnEscape(event: KeyboardEvent) {
       if (event.key === "Escape") {
-        setShowClaudeGuide(false);
+        setGuide(null);
+      }
+      if (event.key === "Tab") {
+        const items = dialogRef.current?.querySelectorAll<HTMLElement>('a[href], button:not([disabled])');
+        if (!items?.length) return;
+        const first = items[0];
+        const last = items[items.length - 1];
+        if (event.shiftKey && document.activeElement === first) {
+          event.preventDefault();
+          last.focus();
+        } else if (!event.shiftKey && document.activeElement === last) {
+          event.preventDefault();
+          first.focus();
+        }
       }
     }
 
     window.addEventListener("keydown", closeOnEscape);
-    return () => window.removeEventListener("keydown", closeOnEscape);
-  }, [showClaudeGuide]);
+    return () => {
+      window.removeEventListener("keydown", closeOnEscape);
+      previousFocus?.focus();
+    };
+  }, [guide]);
 
   async function copyConnectorUrl() {
     try {
@@ -185,25 +214,30 @@ export default function AiLaunchSection({ connected }: AiLaunchSectionProps) {
           <div>
             <p className="muted">
               {connected
-                ? "연결된 AI 채팅(GPT/Claude)에서 내 계정을 기반으로 자동화 룰을 작성하고, 안전하게 생성하거나 삭제할 수 있습니다."
-                : "SmartThings 연결 후 GPT/Claude에서 사용할 수 있습니다."}
+                ? "SmartThings 인증이 준비되었습니다. 처음이라면 아래 연결 방법을 확인하고, ChatGPT·Claude 대화에서 연결 상태를 확인해 주세요."
+                : "SmartThings PAT를 등록한 뒤, 사용할 ChatGPT·Claude의 연결을 승인하세요. 처음 연결할 때는 아래 연결 방법을 확인하세요."}
             </p>
             <p className="ai-secret-warning">
-              🔒 PAT를 GPT나 Claude 대화창에 붙여넣지 마세요. 🔒
+              🔒 PAT는 이 웹앱에만 입력하고 ChatGPT·Claude 대화창에는 붙여넣지 마세요.
             </p>
           </div>
 
           <div className="ai-launch-actions" aria-label="AI 서비스로 이동">
+            <div className="ai-claude-actions">
             <a
               className="ai-launch-button"
-              href={GPT_DESTINATION}
+              href={AI_DESTINATIONS.chatgpt}
               target="_blank"
               rel="noreferrer"
             >
               <GptIcon size={18} />
-              <span>GPT로 이동</span>
+              <span>ChatGPT 열기</span>
               <ExternalLink size={14} />
             </a>
+            <button className="ai-guide-button" type="button" onClick={() => setGuide("chatgpt")}>
+              <HelpCircle size={13} /><span>ChatGPT 연결 방법</span>
+            </button>
+            </div>
             <div className="ai-claude-actions">
               <a
                 className="ai-launch-button"
@@ -212,16 +246,16 @@ export default function AiLaunchSection({ connected }: AiLaunchSectionProps) {
                 rel="noreferrer"
               >
                 <ClaudeIcon size={18} />
-                <span>Claude로 이동</span>
+                <span>Claude 열기</span>
                 <ExternalLink size={14} />
               </a>
               <button
                 className="ai-guide-button"
                 type="button"
-                onClick={() => setShowClaudeGuide(true)}
+                onClick={() => setGuide("claude")}
               >
                 <HelpCircle size={13} />
-                <span>Claude 설정</span>
+                <span>Claude 연결 방법</span>
               </button>
             </div>
           </div>
@@ -280,35 +314,36 @@ export default function AiLaunchSection({ connected }: AiLaunchSectionProps) {
         </div>
       </Card>
 
-      {showClaudeGuide && (
+      {guide && (
         <div
           className="modal-backdrop"
           role="presentation"
           onPointerDown={(event) => {
             if (event.target === event.currentTarget) {
-              setShowClaudeGuide(false);
+              setGuide(null);
             }
           }}
         >
           <div
-            aria-labelledby="claude-guide-title"
+            ref={dialogRef}
+            aria-labelledby="ai-guide-title"
             aria-modal="true"
             className="modal-panel"
             role="dialog"
           >
             <div className="modal-header">
-              <h2 id="claude-guide-title">Claude 설정 방법</h2>
+              <h2 id="ai-guide-title">{guideName} 연결 방법</h2>
               <button
-                aria-label="Claude 설정 방법 닫기"
+                aria-label={`${guideName} 연결 방법 닫기`}
                 className="modal-close-button"
                 type="button"
-                onClick={() => setShowClaudeGuide(false)}
+                onClick={() => setGuide(null)}
               >
                 <X size={18} />
               </button>
             </div>
             <ol className="claude-guide-steps">
-              {CLAUDE_SETUP_STEPS.map((step) => (
+              {SETUP_STEPS[guide].map((step) => (
                 <li key={step}>{step}</li>
               ))}
             </ol>
@@ -323,7 +358,13 @@ export default function AiLaunchSection({ connected }: AiLaunchSectionProps) {
                 복사
               </Button>
             </div>
-            {copyMessage && <p className="copy-message">{copyMessage}</p>}
+            {copyMessage && <p className="copy-message" role="status">{copyMessage}</p>}
+            {guide === "chatgpt" && (
+              <p className="muted">
+                연결 메뉴가 보이지 않으면 <a href="https://help.openai.com/en/articles/12584461-connecting-custom-mcp-servers-in-chatgpt" target="_blank" rel="noreferrer">공식 연결 안내</a>를 확인하세요.
+                기존 GPT를 사용하셨다면 <a href={GPT_DESTINATION} target="_blank" rel="noreferrer">기존 GPT 열기</a>로 계속 사용할 수 있습니다.
+              </p>
+            )}
           </div>
         </div>
       )}

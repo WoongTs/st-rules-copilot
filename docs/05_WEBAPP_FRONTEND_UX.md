@@ -43,8 +43,10 @@ proposal 승인 화면을 만들지 않는다.
 
 일반 연결은 현재 browser connection에 PAT를 저장한다. `/connect#reconnect=...`는 일반
 cookie가 아니라 ticket이 가리키는 기존 Claude/GPT connection에 PAT를 다시 저장하고
-현재 browser cookie도 같은 connection으로 맞춘다. browser는 fragment를 읽어 메모리에
-둔 즉시 `history.replaceState`로 주소창에서 제거하고 JSON body로만 서버에 전송한다.
+현재 browser cookie도 같은 connection으로 맞춘다. browser는 복구·승인 정보를 탭의
+sessionStorage에 최대 10분간 보관한 뒤 fragment를 주소창에서 제거한다. 저장소가
+차단되면 새로고침 복구를 위해 fragment를 유지한다. PAT는 저장하지 않으며 reconnect
+ticket은 JSON body로만 서버에 전송한다.
 구형 `?reconnect=...` query는 처리하지 않는다.
 
 reconnect ticket이 만료·재사용·reset된 경우 PAT를 저장하지 않고 새 연결 절차를
@@ -52,11 +54,14 @@ reconnect ticket이 만료·재사용·reset된 경우 PAT를 저장하지 않�
 
 ## AI 진입 영역
 
-기존 `GPT로 이동` 링크 요소 하나와 `Claude로 이동` 링크를 사용한다. `GPT로 이동`은
-기본적으로 공개 GPT를 열며, 자체 배포 빌드는 `VITE_GPT_DESTINATION_URL`로 목적지를
-바꿀 수 있다. 환경별 버튼은 별도로 추가하지 않는다.
+기존 AI 사용 카드의 배치와 스타일을 유지하며 ChatGPT·Claude 각각 서비스 열기와
+연결 방법 버튼을 제공한다. ChatGPT 열기는 서비스 홈 이동이며 설치 완료를 뜻하지 않는다.
+ChatGPT 도움말은 기존 Rules Copilot 연결, 권한이 있는 계정의 MCP 직접 연결과 공식 안내를
+제공한다. 기존 GPT 링크는 도움말 안에 유지하며 `VITE_GPT_DESTINATION_URL`은 이 링크에만
+적용된다. PAT 등록 성공만으로 AI 연결 완료를 표시하지 않는다.
 
-Claude 설정 버튼은 다음 절차와 현재 origin의 `/mcp` URL을 보여준다.
+두 도움말은 현재 origin의 `/mcp` URL과 복사 버튼을 제공한다. 키보드 초점 유지,
+Escape 닫기와 초점 복귀를 지원한다. Claude 연결 방법은 다음 절차를 보여준다.
 
 ```text
 1. Claude > Customize > Connectors > Add custom connector

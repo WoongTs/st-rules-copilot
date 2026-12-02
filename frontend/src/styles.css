@@ -867,6 +867,8 @@ select:focus {
   box-shadow: var(--shadow-lg);
   color: var(--text-primary);
   max-width: 560px;
+  max-height: calc(100dvh - 40px);
+  overflow-y: auto;
   padding: 22px;
   width: 100%;
 }

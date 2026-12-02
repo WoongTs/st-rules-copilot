@@ -31,8 +31,8 @@ const GETTING_STARTED_STEPS: StepDefinition[] = [
   },
   {
     icon: Sparkles,
-    title: "2. 사용할 AI 열기",
-    description: "GPT 또는 Claude를 열고 Rules Copilot 연결을 승인합니다. Claude는 처음 한 번 커넥터 설정이 필요합니다."
+    title: "2. 사용할 AI 연결",
+    description: "ChatGPT 또는 Claude의 연결 방법을 따라 Rules Copilot을 연결합니다. 이미 연결했다면 대화에서 바로 사용하세요."
   },
   {
     icon: MessageSquare,
@@ -147,7 +147,7 @@ export default function LandingPage() {
                   <Sparkles size={20} />
                 </div>
               </div>
-              <span className="node-label">Claude / GPT</span>
+              <span className="node-label">Claude / ChatGPT</span>
             </div>
           </div>
         </div>
