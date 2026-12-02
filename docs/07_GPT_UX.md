@@ -3,36 +3,30 @@
 ## 전략
 
 웹앱의 기본 안내는 ChatGPT MCP 연결을 기준으로 한다. 기존 Custom GPT + GPT Actions
-계약은 유지하며 기존 GPT 링크는 ChatGPT 연결 도움말에서 제공한다. Apps SDK 기반 UI는
+계약은 유지하지만 사용자 화면에서는 기존 GPT 링크를 제거하고 지원 종료 안내 한 줄만 제공한다. Apps SDK 기반 UI는
 장기 후보이며 현재 런타임 계약에 포함하지 않는다.
 
 ## MCP 사용자 흐름
 
 1. 웹앱에서 PAT를 등록하고 ChatGPT 연결 방법을 확인한다.
-2. ChatGPT에서 사용 중인 Rules Copilot을 연결한다. 직접 MCP 추가 권한이 있는 경우
-   현재 웹앱 origin의 `/mcp`를 사용한다. 메뉴·사용 권한은 계정과 워크스페이스에 따라 다르다.
-3. OAuth에서 접근을 확인하고 승인한다. PAT가 없으면 `/connect`에서 등록 후 이어간다.
-4. 대화에서 Rules Copilot을 선택하고 연결 상태를 조회한다.
-5. 실제 기기·Rule을 조회해 초안을 검토하고 같은 채팅에서 명시 확인한 뒤 변경한다.
-6. 도구의 request/response/readback으로 결과를 확인한다.
+2. 웹 ChatGPT의 Plugins에서 ＋ → Add custom MCP server를 선택한다.
+3. 이름을 SmartThings Rules Copilot으로 입력하고 Connection의 Server URL에 현재 origin의 `/mcp`를 입력한다.
+4. 인증 방식 OAuth를 선택한다. ChatGPT 설정이나 대화에 PAT를 입력하지 않는다.
+5. 주의사항과 I understand and want to continue를 확인하고 Create as a plugin을 선택한다.
+6. Copilot 승인 화면의 권한을 확인하고 승인한다. PAT가 없으면 `/connect`에서 등록 후 이어간다.
+7. 생성한 플러그인을 설치하고 새 대화에서 @로 선택해 연결 상태와 기기 목록을 조회한다.
+8. 실제 기기·Rule을 조회해 초안을 검토하고 같은 채팅에서 명시 확인한 뒤 변경한다.
+9. 도구의 request/response/readback으로 결과를 확인한다.
 
 웹의 PAT 연결 상태는 ChatGPT 연결 성공을 보장하지 않는다. ChatGPT 열기는 서비스 홈
-이동이며 공개 설치 링크나 게시 완료를 뜻하지 않는다. 연결 메뉴가 없으면
-[공식 MCP 연결 안내](https://help.openai.com/en/articles/12584461-connecting-custom-mcp-servers-in-chatgpt)를
-확인한다. 일반 사용자 대상 공개 공유 경로와 관리자용 직접 연결 권한을 구분한다.
+이동이며 공개 설치 링크나 게시 완료를 뜻하지 않는다.
 
-## 기존 GPT Actions 사용자 흐름
+사용자 화면의 기존 GPTs 안내는 다음 한 줄로 제한한다.
 
-```text
-1. ChatGPT 연결 도움말의 기존 GPT 링크 또는 공유 URL로 GPT 열기
-2. Action 연결 요청에서 OAuth 시작
-3. 웹앱에 PAT가 없으면 /connect에서 등록
-4. client 이름과 smartthings:rules 권한 확인 후 승인
-5. GPT로 돌아와 자연어로 Rule 요청
-6. Canvas 또는 채팅에서 최종 Rule JSON 검토
-7. 같은 채팅에서 명시 확인
-8. Action 실행 후 request/response/readback 확인
-```
+> 기존 GPTs 방식의 연결은 GPTs 지원 종료일에 함께 종료됩니다.
+
+구체적인 날짜를 추정하지 않는다. 아래 GPT Builder와 고정 OAuth 설정은 유지 중인
+기존 Actions 계약의 운영 참고이며, MCP 사용자에게 요구하는 등록 절차가 아니다.
 
 ## GPT Builder 설정
 
@@ -117,9 +111,9 @@ Worker는 승인 시작·재개·완료 시 배포 설정의 client ID와 exact 
 
 ## 공유와 웹앱 연결
 
-기존 GPT는 링크를 아는 사용자가 열 수 있는 공개 범위를 사용한다. 프론트엔드는
-ChatGPT 연결 도움말 안에 기존 GPT 링크를 제공한다. 실제 GPT의 배포 상태는 private
-상태 문서에서 관리한다.
+웹앱은 ChatGPT 홈과 Plugins 연결 안내를 제공한다. 기존 GPT 진입 링크와
+`VITE_GPT_DESTINATION_URL`을 통한 링크 변경은 사용하지 않는다. 실제 GPT 운영 상태는
+private 상태 문서에서 관리한다.
 
 ## 공개 전 체크
 
