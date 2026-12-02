@@ -1,7 +1,7 @@
 # SmartThings Rules Copilot
 
 SmartThings Rules Copilot은 사용자의 SmartThings PAT로 Locations, Devices, Rules를
-조회하고 Claude Remote MCP 또는 ChatGPT GPT Actions에서 Rule을 초안·검토·관리할 수
+조회하고 ChatGPT·Claude의 Remote MCP 또는 기존 GPT Actions에서 Rule을 초안·검토·관리할 수
 있게 하는 Cloudflare 기반 오픈소스 웹앱입니다.
 
 > 이 프로젝트는 Samsung 또는 SmartThings의 공식 제품이 아닌 커뮤니티 프로젝트이며,
