@@ -131,21 +131,10 @@ Worker, KV namespace, Durable Object를 배포하며 사용량, 할당량, 요�
 
    - Claude에서는 connector URL로 `https://<worker-domain>/mcp`를
      사용합니다. 자세한 절차는 [Claude 연결 UX](docs/06_CLAUDE_UX.md)를 참고하세요.
-   - 자체 Custom GPT를 만들려면 [GPT Actions UX](docs/07_GPT_UX.md)에 따라 OAuth와
-     Actions를 설정합니다. OpenAPI URL은
-     `https://<worker-domain>/action/openapi.json`입니다. GPT Builder에
-     반영할 Instructions는 `npm run --silent instructions:gpt`로 출력할 수 있습니다.
-
-자체 GPT의 공유 URL을 받은 뒤 웹앱 버튼도 그 GPT를 열게 하려면 다시 배포합니다.
-
-```powershell
-$env:VITE_GPT_DESTINATION_URL = "https://chatgpt.com/g/<your-gpt>"
-npm run deploy:production
-Remove-Item Env:VITE_GPT_DESTINATION_URL
-```
-
-`VITE_GPT_DESTINATION_URL`을 설정하지 않으면 웹앱의 GPT 버튼은 자신의 Worker와 연결한
-GPT가 아니라 이 프로젝트의 공식 Production GPT를 엽니다.
+   - ChatGPT에서는 Plugins → ＋ → Add custom MCP server에서
+     `https://<worker-domain>/mcp`를 입력하고 OAuth로 연결합니다.
+     설치 후 새 대화에서 @로 선택하세요. 자세한 연결 절차는
+     [ChatGPT 연결 UX](docs/07_GPT_UX.md)를 참고하세요.
 
 ## 문서
 

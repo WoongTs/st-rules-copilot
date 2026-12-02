@@ -56,9 +56,10 @@ reconnect ticket이 만료·재사용·reset된 경우 PAT를 저장하지 않�
 
 기존 AI 사용 카드의 배치와 스타일을 유지하며 ChatGPT·Claude 각각 서비스 열기와
 연결 방법 버튼을 제공한다. ChatGPT 열기는 서비스 홈 이동이며 설치 완료를 뜻하지 않는다.
-ChatGPT 도움말은 기존 Rules Copilot 연결, 권한이 있는 계정의 MCP 직접 연결과 공식 안내를
-제공한다. 기존 GPT 링크는 도움말 안에 유지하며 `VITE_GPT_DESTINATION_URL`은 이 링크에만
-적용된다. PAT 등록 성공만으로 AI 연결 완료를 표시하지 않는다.
+ChatGPT 도움말은 Plugins → ＋ → Add custom MCP server부터 이름·Server URL 입력,
+OAuth 선택, 주의사항 확인, 플러그인 생성·승인·설치, 대화에서 @로 선택하는 순서로 안내한다.
+기존 GPT 링크는 제공하지 않으며 사용자 화면에는 지원 종료 안내 한 줄만 남긴다.
+PAT 등록 성공만으로 AI 연결 완료를 표시하지 않는다.
 
 두 도움말은 현재 origin의 `/mcp` URL과 복사 버튼을 제공한다. 키보드 초점 유지,
 Escape 닫기와 초점 복귀를 지원한다. Claude 연결 방법은 다음 절차를 보여준다.

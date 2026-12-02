@@ -33,11 +33,6 @@ function ClaudeIcon({ size = 18 }: { size?: number }) {
   );
 }
 
-const DEFAULT_GPT_DESTINATION =
-  "https://chatgpt.com/g/g-6a390c8d04a88191b38fd490c0866b07-smartthings-rule-copilot";
-const GPT_DESTINATION =
-  import.meta.env.VITE_GPT_DESTINATION_URL?.trim() || DEFAULT_GPT_DESTINATION;
-
 const AI_DESTINATIONS = {
   chatgpt: "https://chatgpt.com",
   claude: "https://claude.ai"
@@ -88,9 +83,13 @@ const SUPPORTED_FEATURES = [
 
 const SETUP_STEPS = {
   chatgpt: [
-    "ChatGPT의 Plugins(또는 Apps)에서 사용 중인 Rules Copilot을 열고 연결하세요.",
-    "직접 연결하는 경우 사용자 지정 MCP 서버 추가 화면에 아래 주소를 입력하세요. 이 메뉴의 사용 가능 여부는 계정과 워크스페이스 권한에 따라 다릅니다.",
-    "열린 Copilot 화면에서 접근을 승인한 뒤, 대화에서 Rules Copilot을 선택하고 ‘연결 상태를 확인해 줘’라고 요청하세요."
+    "웹 브라우저에서 ChatGPT에 로그인한 뒤, Plugins(플러그인) 화면을 엽니다.",
+    "＋ 버튼을 누르고 ‘Add custom MCP server’(사용자 지정 MCP 서버 추가)를 선택하세요.",
+    "이름에 ‘SmartThings Rules Copilot’을 입력하고, Connection의 Server URL에 아래 연결 주소를 복사해 붙여넣으세요.",
+    "인증 방식은 ‘OAuth’를 선택하세요. SmartThings 접근을 승인하기 위한 설정입니다. PAT는 ChatGPT 설정이나 대화창에 입력하지 마세요.",
+    "접근 권한과 주의사항을 읽고 ‘I understand and want to continue’에 체크한 뒤, ‘Create as a plugin’을 누르세요.",
+    "Copilot 연결 승인 화면이 열리면 요청한 권한을 확인하고 ‘연결 승인’을 누르세요. PAT 등록을 요청하면 이 웹앱에서 등록한 뒤 승인을 이어가세요.",
+    "만들어진 플러그인을 설치(Install)하세요. 새 대화의 입력창에서 @를 입력해 ‘SmartThings Rules Copilot’을 선택하고, ‘연결 상태와 기기 목록을 확인해 줘’라고 요청하면 됩니다."
   ],
   claude: [
   "Claude에서 'connector 추가 - 커스텀 커넥터 추가' 화면을 엽니다.",
@@ -342,6 +341,12 @@ export default function AiLaunchSection({ connected }: AiLaunchSectionProps) {
                 <X size={18} />
               </button>
             </div>
+            {guide === "chatgpt" && (
+              <p className="muted">
+                처음 한 번만 아래 순서로 등록해 주세요. 이미 등록했다면 마지막 단계부터 진행하면 됩니다.
+                {" "}<a href="https://chatgpt.com/plugins" target="_blank" rel="noreferrer">ChatGPT 플러그인 화면 열기</a>
+              </p>
+            )}
             <ol className="claude-guide-steps">
               {SETUP_STEPS[guide].map((step) => (
                 <li key={step}>{step}</li>
@@ -360,10 +365,7 @@ export default function AiLaunchSection({ connected }: AiLaunchSectionProps) {
             </div>
             {copyMessage && <p className="copy-message" role="status">{copyMessage}</p>}
             {guide === "chatgpt" && (
-              <p className="muted">
-                연결 메뉴가 보이지 않으면 <a href="https://help.openai.com/en/articles/12584461-connecting-custom-mcp-servers-in-chatgpt" target="_blank" rel="noreferrer">공식 연결 안내</a>를 확인하세요.
-                기존 GPT를 사용하셨다면 <a href={GPT_DESTINATION} target="_blank" rel="noreferrer">기존 GPT 열기</a>로 계속 사용할 수 있습니다.
-              </p>
+              <p className="muted">기존 GPTs 방식의 연결은 GPTs 지원 종료일에 함께 종료됩니다.</p>
             )}
           </div>
         </div>
