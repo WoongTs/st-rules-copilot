@@ -13,7 +13,7 @@
 | [04_MCP_AND_ACTION_CONTRACTS.md](04_MCP_AND_ACTION_CONTRACTS.md) | MCP tools, GPT Actions, 공통 입력·결과 계약 |
 | [05_WEBAPP_FRONTEND_UX.md](05_WEBAPP_FRONTEND_UX.md) | 웹앱 화면과 연결 UX |
 | [06_CLAUDE_UX.md](06_CLAUDE_UX.md) | Claude custom connector 설정·대화 UX |
-| [07_GPT_UX.md](07_GPT_UX.md) | Custom GPT 설정·Actions UX |
+| [07_GPT_UX.md](07_GPT_UX.md) | ChatGPT MCP 연결·대화 UX, 기존 GPT Actions 운영 참고 |
 | [08_SECURITY_AND_PRIVACY.md](08_SECURITY_AND_PRIVACY.md) | 인증정보, 보관 기간, 로그, 삭제 경계 |
 | [09_OPEN_SOURCE_REUSE_HINTS.md](09_OPEN_SOURCE_REUSE_HINTS.md) | 공식 문서와 재사용할 라이브러리 |
 | [10_ACCEPTANCE_TESTS.md](10_ACCEPTANCE_TESTS.md) | 변하지 않는 MVP 수용 조건 |

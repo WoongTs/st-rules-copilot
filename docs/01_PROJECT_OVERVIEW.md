@@ -7,7 +7,7 @@ ChatGPT 대화에서 작은 SmartThings Rule을 작성하고 관리할 수 있�
 
 ```text
 1. 웹앱에서 SmartThings PAT 연결
-2. Claude connector 또는 Custom GPT 연결
+2. ChatGPT 또는 Claude에 MCP 서버 등록·연결 승인
 3. 자연어로 자동화 요청
 4. AI가 실제 location/device/capability와 Rule reference를 바탕으로 초안 작성
 5. 사용자가 최종 JSON 또는 변경 대상을 같은 채팅에서 확인
@@ -57,7 +57,7 @@ Rule을 수락하거나 의도대로 실행된다는 보증이 아니다.
 - Locations, Devices, Rooms, Rules pagination 조회
 - Rule 상세와 capability context 조회
 - Rule reference 검색·상세 조회와 JSON 참조 점검
-- Claude Remote MCP와 GPT Actions
+- ChatGPT·Claude Remote MCP, 기존 GPT Actions 계약 유지
 - 한 번에 Rule 한 건 생성, 전체 교체 수정, 삭제, 활성화, 비활성화
 - 생성 성공 공개 누적 counter
 
@@ -95,7 +95,7 @@ Cloudflare Worker + Hono
 
 ## MVP 성공 기준
 
-- 사용자가 PAT를 채팅에 노출하지 않고 Claude/GPT를 연결한다.
+- 사용자가 PAT를 채팅에 노출하지 않고 ChatGPT·Claude에 MCP로 연결한다.
 - 실제 기기 ID를 사용한 Rule 초안을 검토할 수 있다.
 - 명시 확인 전에는 write가 실행되지 않는다.
 - write 뒤 SmartThings 원문 응답과 같은 PAT readback을 확인할 수 있다.
