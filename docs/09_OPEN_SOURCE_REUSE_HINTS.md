@@ -65,7 +65,7 @@ zod                          tool/action input schema
 agents                        Cloudflare MCP handler integration
 @cloudflare/workers-oauth-provider
 react + react-router-dom      frontend
-vitest + @cloudflare/vitest-pool-workers
+vitest + @cloudflare/vitest-plugin
 ```
 
 새 abstraction이나 SDK는 현재 코드보다 인증정보 노출, contract drift, 배포 복잡도를
