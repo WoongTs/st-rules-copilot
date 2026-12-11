@@ -44,6 +44,13 @@ CC0 does not grant trademark rights.
 
 ## Trademarks and affiliation
 
+The rule editor bundles unmodified Pretendard v1.3.9 under the SIL Open Font License 1.1.
+The full notice is included in `frontend/src/editor/assets/PRETENDARD-LICENSE.txt`
+and served at `/licenses/PRETENDARD-LICENSE.txt`. Source: https://github.com/orioncactus/pretendard.
+
+SmartThings device icon URLs reference original service-hosted assets. Those assets
+are not covered by this project's MIT License.
+
 OpenAI, ChatGPT, GPT, Claude, Anthropic, Samsung, and SmartThings names and
 logos are trademarks or brand assets of their respective owners. They are not
 covered by this project's MIT License. Their use identifies the services to

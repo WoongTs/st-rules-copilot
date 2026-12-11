@@ -10,6 +10,7 @@ Claude Remote MCP ─────┼─> Cloudflare Worker ─> SmartThings REST
 ChatGPT GPT Actions ───┘           │
                                    ├─ OAuth Provider + OAUTH_KV
                                    ├─ ConnectionGate Durable Object
+                                   ├─ RuleReviews Durable Object
                                    └─ APP_KV
 ```
 
@@ -195,3 +196,21 @@ permissions policy를 적용한다.
 공개 Wrangler 예시는 기본 Worker 하나의 KV namespace, Durable Object storage,
 encryption secret, OAuth client만 설정한다. 공개 설계 문서는 코드 계약만 설명하며 실제
 resource ID, deployment version, live 검증 원문은 포함하지 않는다.
+
+## 실험실 편집기 HTTP와 저장소
+
+`RuleReviews`는 연결별 SQLite Durable Object다. 검토 원본·최종 Rule·PAT 세대·결과를 최대 10분, 연결당 20개 보관하고 PAT 재등록·해제·초기화 시 삭제한다. 동일 검토는 한 번만 쓰기를 시작한다. 공유 초안 저장소나 AI 승인 수단은 아니다.
+
+| 경로 | 역할 |
+| --- | --- |
+| GET /api/editor/session | 불투명 연결 scope·credential, 연결 여부·만료 시각 |
+| GET /api/editor/devices?locationId=… | 편집용 기기 목록·최소 아이콘 정보 |
+| GET /api/editor/rules?locationId=… | 편집용 룰 목록·최소 아이콘 대상 |
+| GET /api/editor/capability-context | 지정 기기·컴포넌트·기능의 편집 정보만 조회 |
+| POST /api/editor/reviews | 원본·초안 검증과 불변 검토 생성 |
+| GET /api/editor/reviews/:id | 결과 조회·불확정 상태 읽기 확인 |
+| POST /api/editor/reviews/:id/apply | 검토본의 기존 Rule 수정 |
+
+Editor 경로는 browser cookie 전용이며 bearer/OAuth 접근을 거부한다. POST는 same-origin Origin, JSON Content-Type, `X-Editor-Intent: review-rule`을 검사한다. session의 scope·credential은 수명 구분용이며 raw 연결 ID나 인가 토큰이 아니다. 기존 MCP/Actions 계약은 유지한다.
+
+공통 UI·초안 연산은 `frontend/src/editor`에 두며 웹 HTTP/결과 ID 저장은 adapter로 주입한다. 로컬 개발 진입부는 같은 소스를 사용하고 private 파일을 공개 번들에서 가져오지 않는다.

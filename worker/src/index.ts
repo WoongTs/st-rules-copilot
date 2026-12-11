@@ -23,9 +23,11 @@ import {
 import { SmartThingsService } from "./service";
 import { maybeConnection, patRecoveryErrorBody, readJson } from "./http-utils";
 import { applyRequestGuards } from "./request-security";
+import { editorApp } from "./editor/routes";
 import type { Env, OAuthAccessProps } from "./types";
 
 export { ConnectionGate } from "./connection-gate";
+export { RuleReviews } from "./editor/review-store";
 
 const connectSchema = z.object({
   pat: z.string().trim().min(12),
@@ -41,6 +43,7 @@ const devicesQuerySchema = z.object({
 });
 
 export const app = new Hono<{ Bindings: Env }>();
+app.route("/api/editor", editorApp);
 
 app.route("/action", actionApp);
 app.route("/oauth", oauthApp);

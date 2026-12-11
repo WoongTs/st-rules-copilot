@@ -79,6 +79,15 @@ export class ConnectionGate extends DurableObject<Env> {
     return saved;
   }
 
+  // Browser-only opaque identity: survives natural expiry/renewal, not explicit deletion/reset.
+  async editorIdentity(): Promise<string> {
+    return this.ctx.storage.transaction(async storage => {
+      let identity = await storage.get<string>("editor-identity");
+      if (!identity) { identity = crypto.randomUUID(); await storage.put("editor-identity", identity); }
+      return identity;
+    });
+  }
+
   async getPatEnvelope(): Promise<StoredPatEnvelope | null> {
     const current = this.readState();
     if (
@@ -100,6 +109,7 @@ export class ConnectionGate extends DurableObject<Env> {
   }
 
   async deletePat(): Promise<void> {
+    await this.ctx.storage.delete("editor-identity");
     this.ctx.storage.transactionSync(() => {
       this.ensureActiveState();
       this.clearPat();
@@ -109,6 +119,7 @@ export class ConnectionGate extends DurableObject<Env> {
   }
 
   async reset(): Promise<void> {
+    await this.ctx.storage.delete("editor-identity");
     this.ctx.storage.transactionSync(() => {
       this.ctx.storage.sql.exec(
         `INSERT INTO connection_state

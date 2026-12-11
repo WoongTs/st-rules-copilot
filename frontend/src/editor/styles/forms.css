@@ -1,0 +1,185 @@
+/* forms: one responsibility; shared values live in tokens.css. */
+
+.rule-editor .editor-edit-buttons {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.rule-editor .editor-duration-form, .rule-editor .editor-name-form {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  border: 1px solid var(--editor-line);
+  padding: var(--editor-space-3);
+  gap: 10px;
+  border-radius: var(--editor-radius);
+  background: var(--editor-subtle);
+}
+
+.rule-editor .editor-name-form {
+  grid-column: 1 / -1;
+}
+
+.rule-editor .editor-duration-form {
+  margin: 0;
+  flex: 1;
+  border: 0;
+  padding: 0;
+  background: transparent;
+}
+
+.rule-editor .editor-edit-field {
+  display: grid;
+  gap: var(--editor-space-1);
+  flex: 1 1 75px;
+  color: var(--editor-muted);
+  font-size: var(--editor-text-helper);
+  font-weight: 700;
+}
+
+.rule-editor .editor-name-form > .editor-edit-field {
+  flex-basis: min(100%, 210px);
+}
+
+.rule-editor .editor-edit-field :is(input, select) {
+  height: var(--editor-control-height);
+  font-size: 15px;
+}
+
+.rule-editor .editor-edit-field input[aria-invalid="true"] {
+  border-color: var(--editor-red);
+}
+
+.rule-editor .editor-execute {
+  margin: 10px;
+  min-width: 0;
+}
+
+.rule-editor .editor-execute p {
+  font-size: var(--editor-text-helper);
+  color: var(--editor-muted);
+}
+
+.rule-editor .editor-execute textarea {
+  width: 100%;
+  box-sizing: border-box;
+  resize: vertical;
+  border: 1px solid var(--editor-line);
+  padding: 14px;
+  font: 14px/1.6 ui-monospace, monospace;
+  border-radius: var(--editor-radius-sm);
+  background: var(--editor-panel);
+}
+
+.rule-editor .editor-execute .editor-edit-field {
+  display: grid;
+  gap: 6px;
+}
+
+.rule-editor .command-row {
+  display: grid;
+  grid-template-columns: minmax(0,1fr) auto;
+  align-items: start;
+}
+
+.rule-editor .command-row > .flow-command {
+  min-width: 0;
+}
+
+.rule-editor .command-inline-row {
+  min-width: 0;
+  padding: 7px var(--editor-space-3);
+  container-type: inline-size;
+}
+
+.rule-editor .command-readline {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: var(--editor-space-2);
+  align-items: center;
+}
+.rule-editor .command-readline:has(.command-row-prefix) {
+  grid-template-columns: auto minmax(0, 1fr) auto;
+}
+.rule-editor .command-row-prefix { min-width: 0; }
+.rule-editor .command-readline > .flow-command-line { min-width: 0; }
+.rule-editor .command-detail-toggle {
+  display: inline-grid;
+  place-items: center;
+  justify-self: end;
+  border: 0;
+  color: var(--editor-muted);
+  background: transparent;
+  min-width: 34px;
+  min-height: var(--editor-touch-height);
+  border-radius: var(--editor-radius-sm);
+  padding: 6px;
+}
+.rule-editor .command-detail-toggle:hover { color: var(--editor-accent-deep); background: var(--editor-subtle); }
+.rule-editor .command-detail-toggle[aria-expanded="true"] > svg { transform: rotate(180deg); }
+.rule-editor .flow-command-details[hidden] { display: none; }
+
+.rule-editor .command-editor {
+  display: grid;
+  gap: var(--editor-space-2);
+  min-width: 0;
+  margin: 0;
+}
+.rule-editor .command-editor .editor-edit-field { min-width: 0; grid-template-columns: minmax(0, 1fr); }
+.rule-editor .command-editor .command-optional {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  font-size: var(--editor-text-helper);
+}
+.rule-editor .command-optional input[type="checkbox"] {
+  width: 16px;
+  height: 16px;
+  flex: 0 0 16px;
+  margin: 0;
+}
+.rule-editor .command-advanced {
+  padding: var(--editor-space-3);
+  border-top: 1px solid var(--editor-line);
+}
+.rule-editor .command-target-fields {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 170px), 1fr));
+  gap: var(--editor-space-2);
+}
+.rule-editor .command-hint, .rule-editor .command-editor small {
+  color: var(--editor-muted);
+  font-size: var(--editor-text-helper);
+  overflow-wrap: anywhere;
+}
+.rule-editor .command-editor .editor-validate { color: var(--editor-red); }
+.rule-editor .editor-form-popup .editor-edit-buttons { justify-content: flex-end; }
+.rule-editor .editor-form-popup .editor-edit-buttons .editor-button--text { order: -1; }
+.rule-editor .editor-duration-form {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+}
+.rule-editor .editor-duration-form > :is(.editor-edit-buttons, .editor-validate) { grid-column: 1 / -1; }
+
+@media (max-width: 700px) {
+  .rule-editor .command-inline-row { padding: var(--editor-space-2); }
+  .rule-editor .command-readline:has(.command-row-prefix) { grid-template-columns: minmax(0, 1fr) auto; }
+  .rule-editor .command-row-prefix { grid-column: 1 / -1; }
+}
+@container (max-width: 240px) {
+  .rule-editor .command-readline:not(:has(.command-row-prefix)) {
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    gap: 3px;
+  }
+  .rule-editor .command-readline:not(:has(.command-row-prefix)) > .flow-command-line { display: contents; }
+  .rule-editor .command-readline .flow-command-line > .editor-icon-well { grid-column: 1; grid-row: 1; }
+  .rule-editor .command-readline .flow-target { grid-column: 2; grid-row: 1; overflow-wrap: anywhere; }
+  .rule-editor .command-readline .flow-operation { grid-column: 1 / -1; grid-row: 2; }
+  .rule-editor .command-readline:not(:has(.command-row-prefix)) > .command-detail-toggle {
+    grid-column: 3;
+    grid-row: 1;
+    min-width: 26px;
+  }
+}

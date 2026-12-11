@@ -6,6 +6,7 @@ export type Env = Omit<
   | "ST_TOKEN_ENC_KEY"
   | "GPT_ACTIONS_CLIENT_ID"
   | "GPT_ACTIONS_REDIRECT_URIS"
+  | "RULE_REVIEWS"
 > & {
   SMARTTHINGS_API_BASE: string;
   ST_TOKEN_ENC_KEY?: string;
@@ -15,6 +16,7 @@ export type Env = Omit<
   GPT_ACTIONS_REDIRECT_URIS?: string;
   AUTHENTICATED_CONNECTION_ID?: string;
   AUTHENTICATED_SCOPES?: string[];
+  RULE_REVIEWS?: DurableObjectNamespace<import("./editor/review-store").RuleReviews>;
 };
 
 export interface OAuthAccessProps {
@@ -56,6 +58,9 @@ export interface DeviceComponentSummary {
   componentId: string;
   capabilities: string[];
   capabilityVersions?: Record<string, number>;
+  /** Opt-in editor metadata; absent from default public responses. */
+  iconKey?: string;
+  category?: string;
 }
 
 export interface RuleSummary {
@@ -65,6 +70,8 @@ export interface RuleSummary {
   status?: string;
   ownerType?: string;
   ownerId?: string;
+  /** Opt-in editor representative; never includes the actions themselves. */
+  iconTarget?: { deviceId: string; componentId: string };
 }
 
 export type RuleDetail = RuleSummary & Record<string, unknown>;

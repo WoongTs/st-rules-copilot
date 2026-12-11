@@ -52,6 +52,7 @@
   ],
   "durable_objects": {
     "bindings": [
+      { "name": "RULE_REVIEWS", "class_name": "RuleReviews" },
       {
         "name": "CONNECTION_GATE",
         "class_name": "ConnectionGate"
@@ -62,7 +63,8 @@
     {
       "tag": "v1",
       "new_sqlite_classes": ["ConnectionGate"]
-    }
+    },
+    { "tag": "v2-editor-reviews", "new_sqlite_classes": ["RuleReviews"] }
   ],
   "observability": {
     "enabled": true,

@@ -1,4 +1,5 @@
 import { AppError, mapSmartThingsStatus } from "./errors";
+import { componentAppearance, firstRuleIconTarget } from "./device-appearance";
 import type {
   DeviceSummary,
   Env,
@@ -53,12 +54,12 @@ export class SmartThingsClient {
     }));
   }
 
-  async listDevices(locationId?: string): Promise<DeviceSummary[]> {
+  async listDevices(locationId?: string, includeAppearance = false): Promise<DeviceSummary[]> {
     const query = locationId ? `?locationId=${encodeURIComponent(locationId)}` : "";
     const rawDevices = await this.requestPagedItems(`/devices${query}`, "devices");
 
     const devices = rawDevices.map((device) => {
-      const components = extractComponents(device);
+      const components = extractComponents(device, includeAppearance);
       return {
         deviceId: stringValue(device.deviceId ?? device.id),
         label: stringValue(device.label ?? device.name ?? "이름 없는 기기"),
@@ -89,20 +90,24 @@ export class SmartThingsClient {
       .filter((room) => room.roomId);
   }
 
-  async listRules(locationId: string): Promise<RuleSummary[]> {
+  async listRules(locationId: string, includeIconTarget = false): Promise<RuleSummary[]> {
     const rules = await this.requestPagedItems(
       `/rules?locationId=${encodeURIComponent(locationId)}`,
       "rules"
     );
 
-    return rules.map((rule) => ({
-      id: stringValue(rule.id ?? rule.ruleId),
-      name: stringValue(rule.name ?? rule.label ?? "이름 없는 Rule"),
-      locationId,
-      status: optionalString(rule.status),
-      ownerType: optionalString(rule.ownerType),
-      ownerId: optionalString(rule.ownerId)
-    }));
+    return rules.map((rule) => {
+      const iconTarget = includeIconTarget ? firstRuleIconTarget(rule) : undefined;
+      return {
+        id: stringValue(rule.id ?? rule.ruleId),
+        name: stringValue(rule.name ?? rule.label ?? "이름 없는 Rule"),
+        locationId,
+        status: optionalString(rule.status),
+        ownerType: optionalString(rule.ownerType),
+        ownerId: optionalString(rule.ownerId),
+        ...(iconTarget ? { iconTarget } : {})
+      };
+    });
   }
 
   async getRuleDetail(locationId: string, ruleId: string): Promise<RuleDetail> {
@@ -175,7 +180,15 @@ export class SmartThingsClient {
     ruleId: string,
     ruleJson: SmartThingsRuleJson
   ): Promise<SmartThingsRawResponse> {
-    const response = await this.requestRaw(
+    const response = await this.updateRuleRaw(locationId, ruleId, ruleJson);
+
+    if (response.status >= 200 && response.status < 300) return response;
+    if (response.status === 400 || response.status === 422) return response;
+    throw mapSmartThingsStatus(response.status);
+  }
+
+  async updateRuleRaw(locationId: string, ruleId: string, ruleJson: SmartThingsRuleJson): Promise<SmartThingsRawResponse> {
+    return this.requestRaw(
       `/rules/${encodeURIComponent(ruleId)}?locationId=${encodeURIComponent(locationId)}`,
       {
         method: "PUT",
@@ -183,15 +196,6 @@ export class SmartThingsClient {
       }
     );
 
-    if (response.status >= 200 && response.status < 300) {
-      return response;
-    }
-
-    if (response.status === 400 || response.status === 422) {
-      return response;
-    }
-
-    throw mapSmartThingsStatus(response.status);
   }
 
   async getCapabilityDefinition(
@@ -517,18 +521,18 @@ function upstreamBoundaryError(messageForUser: string): AppError {
   return new AppError("SMARTTHINGS_API_ERROR", 502, messageForUser);
 }
 
-function extractComponents(device: UnknownRecord): NonNullable<DeviceSummary["components"]> {
+function extractComponents(device: UnknownRecord, includeAppearance = false): NonNullable<DeviceSummary["components"]> {
   const components = Array.isArray(device.components) ? device.components : [];
   const summaries: NonNullable<DeviceSummary["components"]> = [];
 
   for (const component of components) {
-    if (!isRecord(component) || !Array.isArray(component.capabilities)) {
+    if (!isRecord(component) || (!includeAppearance && !Array.isArray(component.capabilities))) {
       continue;
     }
 
     const capabilities = new Set<string>();
     const capabilityVersions: Record<string, number> = {};
-    for (const capability of component.capabilities) {
+    for (const capability of Array.isArray(component.capabilities) ? component.capabilities : []) {
       if (!isRecord(capability)) {
         continue;
       }
@@ -542,11 +546,13 @@ function extractComponents(device: UnknownRecord): NonNullable<DeviceSummary["co
       }
     }
 
-    if (capabilities.size > 0) {
+    const appearance = includeAppearance ? componentAppearance(component) : {};
+    if (capabilities.size > 0 || Object.keys(appearance).length > 0) {
       summaries.push({
         componentId: stringValue(component.id ?? component.componentId ?? "main") || "main",
         capabilities: [...capabilities].sort(),
-        ...(Object.keys(capabilityVersions).length > 0 ? { capabilityVersions } : {})
+        ...(Object.keys(capabilityVersions).length > 0 ? { capabilityVersions } : {}),
+        ...appearance
       });
     }
   }

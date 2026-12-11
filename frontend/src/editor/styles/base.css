@@ -1,0 +1,71 @@
+/* Bundled Pretendard v1.3.9: do not rely on OS installation or a runtime CDN. */
+@font-face {
+  font-family: "Editor Pretendard";
+  src: url("../assets/PretendardVariable.woff2") format("woff2");
+  font-weight: 45 920;
+  font-style: normal;
+  font-display: swap;
+}
+
+/* base: one responsibility; shared values live in tokens.css. */
+
+.rule-editor {
+  color-scheme: light;
+  min-height: 100vh;
+  color: var(--editor-ink);
+  font-family: "Editor Pretendard", "Malgun Gothic", system-ui, sans-serif;
+  background: var(--editor-background);
+  font-size: 15px;
+  line-height: 1.5;
+}
+
+.rule-editor :is(h1, h2, h3, p, ol, ul, pre) {
+  margin: 0;
+}
+
+.rule-editor :is(h1, h2, h3) {
+  color: var(--editor-ink);
+  font-family: inherit;
+  font-weight: 700;
+  letter-spacing: -.035em;
+}
+
+.rule-editor button {
+  cursor: pointer;
+  color: inherit;
+  font-family: inherit;
+}
+
+.rule-editor button:disabled {
+  cursor: default;
+}
+
+.rule-editor *, .rule-editor *::before, .rule-editor *::after {
+  box-sizing: border-box;
+}
+
+.rule-editor :is(button, input, select, textarea) {
+  font: inherit;
+}
+
+.rule-editor [hidden] {
+  display: none !important;
+}
+
+.rule-editor svg {
+  flex-shrink: 0;
+}
+
+.rule-editor .command-visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+.rule-editor :focus-visible {
+  outline: 2px solid var(--editor-accent);
+  outline-offset: 3px;
+}

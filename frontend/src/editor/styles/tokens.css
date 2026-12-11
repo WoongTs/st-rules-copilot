@@ -1,0 +1,68 @@
+/* Design tokens: the sole source of color, spacing, shape, elevation and motion. */
+
+.rule-editor {
+  --editor-bg: #edf3ff;
+  --editor-panel: #ffffff;
+  --editor-panel-soft: #ffffffc9;
+  --editor-subtle: #eff2f8;
+  --editor-ink: #141923;
+  --editor-muted: #64728b;
+  --editor-line: #d8e1f1;
+  --editor-accent: #2867ed;
+  --editor-accent-deep: #1753d5;
+  --editor-accent-soft: #dce8ff;
+  --editor-accent-faint: #edf3ff;
+  --editor-green: #246647;
+  --editor-green-soft: #e4f3eb;
+  --editor-red: #a72e39;
+  --editor-red-soft: #fbe9eb;
+  --editor-warning: #78501d;
+  --editor-warning-soft: #fff1d8;
+  --editor-violet: #5f54b5;
+  --editor-violet-soft: #eae6ff;
+  --editor-pictogram-body: #595b5d;
+  --editor-pictogram-blue: #9dccf4;
+  --editor-pictogram-green: #abd98b;
+  --editor-pictogram-violet: #b9b1e4;
+  --editor-disabled: #e0e5ef;
+  --editor-shadow: 0 10px 28px #5a7fbd16;
+  --editor-popup-shadow: 0 7px 22px #3c5b9026;
+  --editor-radius-sm: 10px;
+  --editor-radius: 18px;
+  --editor-radius-lg: 24px;
+  --editor-radius-pill: 999px;
+  --editor-space-1: 4px;
+  --editor-space-2: 8px;
+  --editor-space-3: 12px;
+  --editor-space-4: 16px;
+  --editor-space-5: 24px;
+  --editor-space-6: 32px;
+  --editor-control-height: 40px;
+  --editor-touch-height: 44px;
+  --editor-icon-size: 44px;
+  --editor-icon-glyph-size: 32px;
+  --editor-icon-remote-size: 40px;
+  --editor-icon-utility-size: 21px;
+  --editor-motion: 160ms;
+  --editor-background: radial-gradient(ellipse at 95% 100%, #dff4ee 0, transparent 52%), radial-gradient(ellipse at 65% 0%, #e7e9ff 0, transparent 58%), linear-gradient(135deg, #f3f7ff, #eef3ff 65%, #eaf9f6);
+  --editor-masthead-bg: #dfe9fc85;
+  --editor-masthead-line: #ffffff80;
+  --editor-tray-line: #ffffffb3;
+  --editor-dialog-line: #ffffffd9;
+  --editor-branch-bg: #ffffff30;
+  --editor-accent-gradient: linear-gradient(100deg, var(--editor-accent), #3962d8);
+  --editor-dialog-shadow: 0 24px 90px #2534533b;
+  --editor-backdrop: #25345359;
+  --editor-text-body: 18px;
+  --editor-text-control: 16px;
+  --editor-text-helper: 12px;
+  --editor-text-section: 20px;
+  --editor-text-value: 28px;
+  --editor-text-mobile-value: 24px;
+}
+
+@media (max-width: 700px) {
+  .rule-editor {
+    --editor-background: radial-gradient(ellipse at 88% 100%, #bfe9e3 0, transparent 60%), radial-gradient(ellipse at 0% 0%, #caddfb 0, transparent 64%), linear-gradient(135deg, #d4e2ff, #d8e1fc 40%, #cbece8);
+  }
+}

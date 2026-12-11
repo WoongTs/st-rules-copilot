@@ -163,7 +163,7 @@ API를 반복 소비하는 장난만 표적으로 제한한다.
 - Rule create/update/delete/status와 reconnect ticket 발급은 connection별 합산
   10회/분이다. 일반 read에는 이 제한을 적용하지 않는다.
 - JSON/form body는 라우터보다 먼저 stream으로 최대 크기를 확인한다. PAT 연결 16 KiB,
-  OAuth 64 KiB, Actions 512 KiB, MCP 1 MiB, 그 밖의 body는 64 KiB다.
+  OAuth 64 KiB, Actions 및 GUI 검토 512 KiB, MCP 1 MiB, 그 밖의 body는 64 KiB다.
 - 제한 초과는 `RATE_LIMITED`/HTTP 429, 본문 초과는
   `PAYLOAD_TOO_LARGE`/HTTP 413으로 종료하며 PAT·token·body 원문을 응답이나 로그에
   포함하지 않는다.
@@ -206,3 +206,15 @@ location/device/rule ID나 이름을 저장하지 않는다. 정확한 결제·�
 
 보관 기간이나 삭제 동작을 변경하면 코드, 이 문서, Acceptance Tests, Privacy Policy를
 같은 변경에서 갱신한다.
+
+## 실험실 GUI 기존 룰 수정
+
+- 웹 사용자가 대상·변경과 기존/최종 전체 JSON을 검토한 뒤 적용을 클릭한다. AI 도구의 채팅 확인 규칙은 유지한다.
+- `/api/editor/*`는 인증된 browser cookie만 허용한다. bearer/OAuth 및 cross-site 요청을 거부하고 POST에 Origin·JSON·편집 헤더를 요구한다.
+- 검토는 연결·PAT 세대·위치·Rule·원본·최종 JSON에 고정한다. 적용에는 검토 ID만 보내며 payload 교체를 허용하지 않는다.
+- 적용 직전 원본과 인증을 재검사한다. 새 검토는 이전 준비본을 무효화하며 동일 검토 중복 제출은 PUT을 중복 전송하지 않는다.
+- 검토 원본·최종 JSON·요청/응답·재조회 결과는 연결별 RuleReviews DO에서 최대 10분 보관한다. 연결당 20개, 검토 요청 512 KiB로 제한하며 PAT 재등록·해제·초기화 시 삭제한다. 검토 생성은 연결별 side-effect rate limit을 공유한다.
+- 편집 초안·미확정 입력은 탭 메모리에만 둔다. 불투명 결과 복구 ID만 sessionStorage에 보관하며 서버 기한이 지난 ID는 사용할 수 없다.
+- 만료·응답 유실·불확정 결과에 자동 쓰기 재시도를 하지 않는다. 상태 확인은 읽기만 한다.
+- GUI 생성·삭제·활성/비활성, 채팅 카드 승인, 서버 공유 초안은 지원하지 않는다.
+- 이 보관·삭제 동작과 GUI 승인 경계를 개인정보 처리방침 한국어·영어에 함께 표시한다.

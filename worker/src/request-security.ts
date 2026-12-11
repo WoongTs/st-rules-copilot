@@ -94,6 +94,7 @@ export function requestBodyLimit(request: Request): number {
   if (pathname.startsWith("/action/")) {
     return REQUEST_BODY_LIMITS.action;
   }
+  if (pathname === "/api/editor/reviews") return 512 * KIB;
   return REQUEST_BODY_LIMITS.fallback;
 }
 

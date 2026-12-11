@@ -164,14 +164,14 @@ export class SmartThingsService {
     return client.listLocations();
   }
 
-  async listDevices(connectionId: string, locationId?: string): Promise<DeviceSummary[]> {
+  async listDevices(connectionId: string, locationId?: string, includeAppearance = false): Promise<DeviceSummary[]> {
     const client = await this.clientFor(connectionId);
-    return client.listDevices(locationId);
+    return client.listDevices(locationId, includeAppearance);
   }
 
-  async listRules(connectionId: string, locationId: string): Promise<RuleSummary[]> {
+  async listRules(connectionId: string, locationId: string, includeIconTarget = false): Promise<RuleSummary[]> {
     const client = await this.clientFor(connectionId);
-    return client.listRules(locationId);
+    return client.listRules(locationId, includeIconTarget);
   }
 
   async getRuleDetail(
@@ -479,24 +479,40 @@ export class SmartThingsService {
     connectionId: string,
     input: UpdateRuleChatConfirmedInput
   ): Promise<UpdateRuleChatConfirmedResult> {
+    return this.updateRuleReviewed(connectionId, input);
+  }
+
+  // Internal adapter for an authenticated GUI review. Public AI tool contracts remain unchanged.
+  async updateRuleReviewed(
+    connectionId: string,
+    input: UpdateRuleChatConfirmedInput,
+    beforeWrite?: (before: RuleDetail) => Promise<void>
+  ): Promise<UpdateRuleChatConfirmedResult> {
     await enforceSideEffectRateLimit(this.env, connectionId);
     const client = await this.clientFor(connectionId);
     const before = await client.getRuleDetail(
       input.locationId,
       input.ruleId
     );
+    await beforeWrite?.(before);
     const request = writeRequest(
       "PUT",
       `/rules/${encodeURIComponent(input.ruleId)}`,
       input.locationId,
       input.ruleJson
     );
-    const response = await client.updateRule(
+    const response = await (beforeWrite ? client.updateRuleRaw.bind(client) : client.updateRule.bind(client))(
       input.locationId,
       input.ruleId,
       input.ruleJson
     );
-    const readbackResponse = await client.getRuleDetailRaw(input.locationId, input.ruleId);
+    let readbackResponse: SmartThingsRawResponse;
+    try { readbackResponse = await client.getRuleDetailRaw(input.locationId, input.ruleId); }
+    catch (error) {
+      if (!beforeWrite) throw error;
+      return { ok:false,executionStatus:"update_not_confirmed",before,request,response,readback:null,
+        error:{code:"READBACK_FAILED",message:"저장 후 같은 PAT 재조회를 완료하지 못했습니다."} };
+    }
     const readback = writeReadback(
       readbackResponse,
       isSuccessfulResponse(readbackResponse) &&
@@ -548,7 +564,8 @@ export class SmartThingsService {
 
   async inspectCapabilityContext(
     connectionId: string,
-    input: InspectCapabilityContextInput
+    input: InspectCapabilityContextInput,
+    optionsForCaller?: { requireDeviceVersion: boolean }
   ): Promise<CapabilityContextResponse> {
     const client = await this.clientFor(connectionId);
     const options = capabilityContextOptions(input);
@@ -612,6 +629,12 @@ export class SmartThingsService {
           ], device.label);
         }
 
+        const reportedVersion = component.capabilityVersions?.[target.capabilityId];
+        if (optionsForCaller?.requireDeviceVersion &&
+          (!Number.isSafeInteger(reportedVersion) || !reportedVersion || reportedVersion < 1 ||
+            (target.capabilityVersion !== undefined && target.capabilityVersion !== reportedVersion))) {
+          throw new AppError("INVALID_REQUEST", 409, "기기에서 기능 버전을 확인하지 못했습니다. 기기 목록을 다시 조회하세요.");
+        }
         const capabilityVersion =
           target.capabilityVersion ??
           component.capabilityVersions?.[target.capabilityId] ??

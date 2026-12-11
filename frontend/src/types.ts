@@ -18,6 +18,8 @@ export interface DeviceSummary {
   components?: Array<{
     componentId: string;
     capabilities: string[];
+    iconKey?: string;
+    category?: string;
   }>;
 }
 

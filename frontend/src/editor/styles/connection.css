@@ -1,0 +1,62 @@
+/* connection: one responsibility; shared values live in tokens.css. */
+
+.rule-editor-return a:focus-visible {
+  outline: 2px solid var(--accent-primary);
+  outline-offset: 3px;
+}
+
+.rule-editor-return, .rule-editor-connection-note {
+  width: min(calc(100% - 36px), 912px);
+  margin-inline: auto;
+}
+
+.rule-editor-return {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: var(--editor-space-2) 18px;
+  margin-top: 10px;
+  color: var(--text-secondary);
+  font-size: 13px;
+}
+
+.rule-editor-return :is(a, span) {
+  display: inline-flex;
+  gap: 6px;
+  align-items: center;
+}
+
+.rule-editor-return a {
+  color: var(--text-primary);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.rule-editor-connect :is(.ai-launch-card, .connection-recovery-help) {
+  display: none;
+}
+
+.rule-editor-connection-note {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  margin-top: 15px;
+  padding: var(--editor-space-3) 15px;
+  border: 1px solid var(--border-color);
+  border-radius: 8px;
+  background: var(--notice-info-bg);
+  color: var(--text-primary);
+  font-size: 14px;
+}
+
+.rule-editor-connection-note svg {
+  flex: 0 0 auto;
+  margin-top: 2px;
+  color: var(--accent-primary);
+}
+
+.rule-editor-connection-note p {
+  margin: 3px 0 0;
+  color: var(--text-secondary);
+}

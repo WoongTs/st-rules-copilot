@@ -13,6 +13,7 @@ export class TokenStore {
     if (!saved) {
       throw inactiveConnectionError();
     }
+    await this.env.RULE_REVIEWS?.getByName(connectionId).clear();
 
     return { pat, expiresAt: record.expiresAt };
   }
@@ -31,6 +32,7 @@ export class TokenStore {
     if (!saved) {
       throw invalidReconnectTicketError();
     }
+    await this.env.RULE_REVIEWS?.getByName(connectionId).clear();
 
     return { pat, expiresAt: record.expiresAt };
   }
@@ -59,10 +61,12 @@ export class TokenStore {
 
   async deletePat(connectionId: string): Promise<void> {
     await this.gate(connectionId).deletePat();
+    await this.env.RULE_REVIEWS?.getByName(connectionId).clear();
   }
 
   async reset(connectionId: string): Promise<void> {
     await this.gate(connectionId).reset();
+    await this.env.RULE_REVIEWS?.getByName(connectionId).clear();
   }
 
   private gate(connectionId: string) {

@@ -220,7 +220,7 @@
         <header>
           <p class="eyebrow">SmartThings Rules Copilot</p>
           <h1>개인정보 처리방침</h1>
-          <p class="update-date">시행일자: 2026년 7월 19일</p>
+          <p class="update-date">시행일자: 2026년 12월 12일</p>
         </header>
 
         <p>
@@ -272,7 +272,7 @@
               <td class="highlight">스마트싱스 환경 및 기기 메타데이터</td>
               <td>
                 연동 기기의 이름, ID, 배치된 방 이름, 사용 가능한 기능(Capabilities) 및 기존 Rule 정보는
-                세션 동작 시간 동안에만 처리되며 별도로 서버 영구 저장소에 보관하지 않습니다.
+                세션 동작 중 처리합니다. 실험실 검토에 포함된 Rule과 대상 정보는 아래의 제한된 기간 동안 보관합니다.
               </td>
             </tr>
           </tbody>
@@ -296,7 +296,7 @@
         <ol>
           <li>
             <span class="highlight">연결 해제 (Disconnect)</span>:
-            서버의 연결별 격리 저장소에 임시 저장된 스마트싱스 토큰(PAT) 정보만 즉시 완전히 파기합니다. AI와의 연동 정보는 보존되므로, 차후 개인 장치에서 토큰만 재입력하여 바로 승인 상태를 재사용할 수 있습니다.
+            서버에 임시 저장된 스마트싱스 토큰(PAT)과 실험실 검토 데이터를 삭제하고 이 탭의 초안을 폐기합니다. AI와의 연동 정보는 보존되므로, 차후 개인 장치에서 토큰만 재입력하여 바로 승인 상태를 재사용할 수 있습니다.
           </li>
           <li>
             <span class="highlight">연결 초기화 (Reset)</span>:
@@ -312,6 +312,10 @@
           외부 AI 채팅에서 실제 확인이 있었는지는 독립적으로 검증하지 않습니다. 호출 뒤에는 요청, 응답, 재조회 결과를 대화창에 반환합니다.
         </p>
 
+        <h2>실험실 룰 편집 데이터</h2>
+        <p>실험실은 기존 룰의 변경 내용과 기존·최종 전체 JSON을 보여주며, 사용자가 적용을 누른 검토본만 실제 룰에 저장합니다. AI 도구의 채팅 확인 정책은 그대로 유지됩니다.</p>
+        <p>편집 초안과 입력값은 현재 탭 메모리에만 유지되어 새로고침·탭 닫기로 사라질 수 있습니다. 검토 시 원본·최종 Rule, 대상 식별 정보, 적용 요청·응답·재조회 결과를 연결별 서버 저장소에 최대 10분 보관합니다. PAT 재등록·연결 해제·초기화 시 검토 데이터를 삭제합니다. 결과 복구용 불투명 검토 ID만 sessionStorage에 보관하며 PAT나 Rule 본문은 브라우저 저장소에 저장하지 않습니다.</p>
+
         <h2>제 6 조 (오픈 베타 테스트 특별 고지 및 문의)</h2>
         <p>
           본 서비스는 현재 오픈 베타(Beta) 단계로 제공됩니다.
@@ -324,7 +328,7 @@
         <header>
           <p class="eyebrow">SmartThings Rules Copilot</p>
           <h1>Privacy Policy</h1>
-          <p class="update-date">Effective Date: July 19, 2026</p>
+          <p class="update-date">Effective Date: December 12, 2026</p>
         </header>
 
         <p>
@@ -341,7 +345,7 @@
         </p>
 
         <h2>Section 2 (Processed Data & Retention Period)</h2>
-        <p>We process only the minimum amount of data required for integration, applying immediate server encryption and strict automated purge cycles.</p>
+        <p>We process only the minimum amount of data required for integration, encrypting credentials on the server and applying the limited retention periods below.</p>
 
         <table class="policy-table">
           <thead>
@@ -376,7 +380,7 @@
               <td class="highlight">SmartThings Environment Metadata</td>
               <td>
                 Device names, room configurations, capabilities, and existing automation rules are parsed temporarily
-                during active sessions and are never saved to permanent server storage.
+                during active sessions. Rules and target metadata included in a Labs review follow the limited retention described below.
               </td>
             </tr>
           </tbody>
@@ -400,7 +404,7 @@
         <ol>
           <li>
             <span class="highlight">Disconnect SmartThings</span>:
-            Wipes the encrypted SmartThings PAT from its isolated per-connection server store. Retains OAuth authorization and browser session data, allowing for quick reconnects later on trusted personal devices.
+            Deletes the encrypted SmartThings PAT and Labs reviews from the per-connection server stores, and discards this tab’s draft. Retains OAuth authorization and browser session data, allowing for quick reconnects later on trusted personal devices.
           </li>
           <li>
             <span class="highlight">Reset Connection</span>:
@@ -415,6 +419,10 @@
           The server validates authentication, input schemas, rate limits, SmartThings responses, and same-PAT readbacks, but it cannot independently verify that confirmation occurred in an external AI chat.
           After a call, the request, API response, and subsequent verification readback are reported back into the chat.
         </p>
+
+        <h2>Labs Rule Editor Data</h2>
+        <p>Labs shows the changes and the full existing and final Rule JSON. An existing rule is updated only when you click Apply for that review. AI tools retain their separate in-chat confirmation policy.</p>
+        <p>Drafts and pending inputs remain only in the current tab's memory and may be lost on reload or tab closure. A review stores the existing and final Rule, target identifiers, and update request, response and readback in a per-connection server store for up to 10 minutes. PAT replacement, disconnect or reset deletes these reviews. Only an opaque result recovery ID is kept in sessionStorage; PATs and Rule bodies are not stored in browser storage.</p>
 
         <h2>Section 6 (Open Beta Inquiries)</h2>
         <p>

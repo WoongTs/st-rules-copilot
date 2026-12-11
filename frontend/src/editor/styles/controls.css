@@ -1,0 +1,412 @@
+/* controls: one responsibility; shared values live in tokens.css. */
+
+.rule-editor .editor-mode {
+  display: flex;
+  align-items: center;
+  flex: 0 0 auto;
+  gap: 6px;
+  font-weight: 700;
+  color: var(--editor-green);
+  background: var(--editor-green-soft);
+  border: 0;
+  border-radius: var(--editor-radius-pill);
+  padding: 6px var(--editor-space-3);
+  font-size: var(--editor-text-helper);
+}
+
+.rule-editor .editor-mode--demo {
+  color: var(--editor-warning);
+  background: var(--editor-warning-soft);
+  border-color: transparent;
+}
+
+.rule-editor .editor-button, .rule-editor .editor-icon-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  border: 1px solid transparent;
+  background: transparent;
+  line-height: 1.3;
+  text-decoration: none;
+  white-space: nowrap;
+  min-height: var(--editor-control-height);
+  padding: var(--editor-space-2) var(--editor-space-4);
+  border-radius: var(--editor-radius-pill);
+  font-weight: 650;
+  font-size: 14px;
+  transition: background var(--editor-motion), color var(--editor-motion), border-color var(--editor-motion);
+}
+
+.rule-editor .editor-button svg, .rule-editor .editor-icon-button svg {
+  flex-shrink: 0;
+}
+
+.rule-editor .editor-button.editor-button--primary {
+  background: var(--editor-accent-gradient);
+  color: var(--editor-panel);
+}
+
+.rule-editor .editor-button--primary:hover {
+  background: var(--editor-accent-deep);
+}
+
+.rule-editor .editor-button.editor-button--outline, .rule-editor .editor-icon-button {
+  color: var(--editor-ink);
+  background: var(--editor-panel);
+  border-color: var(--editor-line);
+}
+
+.rule-editor .editor-button.editor-button--outline:hover, .rule-editor .editor-icon-button:not(:disabled):hover {
+  background: var(--editor-accent-soft);
+  border-color: var(--editor-line);
+}
+
+.rule-editor .editor-button.editor-button--text {
+  color: var(--editor-accent);
+}
+
+.rule-editor .editor-button--text:not(:disabled):hover {
+  background: var(--editor-accent-soft);
+}
+
+.rule-editor .editor-button--compact {
+  min-height: 32px;
+  padding: 5px 10px;
+  font-size: var(--editor-text-helper);
+}
+
+.rule-editor .editor-button:disabled, .rule-editor .editor-icon-button:disabled {
+  opacity: 1;
+  background: var(--editor-disabled);
+  color: var(--editor-muted);
+  border-color: transparent;
+  box-shadow: none;
+}
+
+.rule-editor .editor-icon-button {
+  width: 40px;
+  min-height: 40px;
+  padding: 0;
+}
+
+.rule-editor .editor-spin {
+  animation: editor-spin 950ms linear infinite;
+}
+
+@keyframes editor-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.rule-editor .editor-field-label {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--editor-muted);
+  font-size: var(--editor-text-helper);
+  font-weight: 700;
+}
+
+.rule-editor :is(select, input) {
+  width: 100%;
+  min-width: 0;
+  border: 1px solid var(--editor-line);
+  color: var(--editor-ink);
+  height: var(--editor-control-height);
+  padding: 7px var(--editor-space-3);
+  border-radius: var(--editor-radius-sm);
+  background: var(--editor-panel-soft);
+}
+
+.rule-editor :is(select, input):disabled {
+  background: var(--editor-subtle);
+}
+
+.rule-editor .editor-inline-alert, .rule-editor .editor-error, .rule-editor .editor-validate {
+  color: var(--editor-red);
+}
+
+.rule-editor .editor-inline-alert, .rule-editor .editor-small {
+  font-size: var(--editor-text-helper);
+}
+
+.rule-editor .editor-muted {
+  color: var(--editor-muted);
+}
+
+.rule-editor .editor-status, .rule-editor .editor-source, .rule-editor .editor-change-badge {
+  display: inline-flex;
+  max-width: 100%;
+  align-items: center;
+  width: fit-content;
+  white-space: nowrap;
+  padding: var(--editor-space-1) 10px;
+  border-radius: var(--editor-radius-pill);
+  background: var(--editor-subtle);
+  color: var(--editor-muted);
+  font-size: var(--editor-text-helper);
+  font-weight: 600;
+}
+
+.rule-editor .editor-status {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 95px;
+  display: inline-block;
+}
+
+.rule-editor .editor-status--enabled {
+  color: var(--editor-green);
+  background: var(--editor-green-soft);
+}
+
+.rule-editor .editor-change-badge {
+  color: var(--editor-violet);
+  background: var(--editor-violet-soft);
+}
+
+.rule-editor .editor-rule-header-actions .editor-button {
+  min-height: 32px;
+  padding: 5px var(--editor-space-2);
+}
+
+.rule-editor .editor-icon-well {
+  display: inline-grid;
+  place-items: center;
+  flex: 0 0 var(--editor-icon-size);
+  width: var(--editor-icon-size);
+  height: var(--editor-icon-size);
+  color: var(--editor-pictogram-body);
+  background: transparent;
+  vertical-align: middle;
+  line-height: 1;
+}
+
+.rule-editor .editor-icon-well > svg {
+  display: block;
+  width: var(--editor-icon-utility-size);
+  height: var(--editor-icon-utility-size);
+  max-width: 100%;
+  max-height: 100%;
+}
+
+.rule-editor .editor-icon-well > .editor-semantic-icon {
+  width: var(--editor-icon-glyph-size);
+  height: var(--editor-icon-glyph-size);
+}
+
+/* Original assets include internal padding: match their visible body, not the file box. */
+.rule-editor .editor-icon-well > img {
+  display: block;
+  width: var(--editor-icon-remote-size);
+  height: var(--editor-icon-remote-size);
+  max-width: 100%;
+  max-height: 100%;
+  object-fit: contain;
+}
+
+.rule-editor .editor-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px var(--editor-space-3);
+  border-radius: var(--editor-radius-pill);
+  background: var(--editor-panel-soft);
+}
+
+.rule-editor .editor-value-control {
+  display: inline-flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  min-height: var(--editor-control-height);
+  padding: 7px var(--editor-space-4);
+  border: 1px solid transparent;
+  border-radius: var(--editor-radius-sm);
+  background: var(--editor-subtle);
+  color: var(--editor-ink);
+  font-weight: 650;
+  font-size: var(--editor-text-body);
+}
+
+.rule-editor .editor-value-control:hover {
+  background: var(--editor-accent-soft);
+}
+
+.rule-editor .editor-action-tray {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--editor-space-3);
+  padding: var(--editor-space-3) var(--editor-space-5);
+  border: 1px solid var(--editor-tray-line);
+  border-radius: var(--editor-radius-lg);
+  background: var(--editor-panel-soft);
+  box-shadow: var(--editor-shadow);
+  backdrop-filter: blur(16px);
+}
+
+.rule-editor .editor-action-tray > .editor-button--primary {
+  min-width: 190px;
+  font-size: var(--editor-text-body);
+}
+
+.rule-editor .editor-disclosure {
+  min-width: 0;
+  border-radius: var(--editor-radius);
+  background: var(--editor-panel-soft);
+}
+
+.rule-editor .editor-disclosure > summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--editor-space-3);
+  padding: var(--editor-space-4) 20px;
+  font-weight: 650;
+  list-style: none;
+  cursor: pointer;
+}
+
+.rule-editor .editor-disclosure > summary::after {
+  content: '⌄';
+  color: var(--editor-muted);
+  font-size: 22px;
+  line-height: 1;
+}
+
+.rule-editor .editor-disclosure[open] > summary::after {
+  transform: rotate(180deg);
+}
+
+.rule-editor .editor-disclosure > summary::-webkit-details-marker {
+  display: none;
+}
+
+.rule-editor .editor-disclosure > :not(summary) {
+  margin: 0 var(--editor-space-4) var(--editor-space-4);
+}
+
+.rule-editor .editor-source {
+  color: var(--editor-accent-deep);
+  background: var(--editor-accent-soft);
+}
+
+.rule-editor .editor-validate {
+  flex-basis: 100%;
+  font-size: var(--editor-text-helper);
+}
+
+.rule-editor .editor-change-meta {
+  display: inline-flex;
+  align-items: center;
+  font-size: var(--editor-text-helper);
+  font-weight: 600;
+  color: var(--editor-accent-deep);
+  background: var(--editor-accent-soft);
+  border-radius: var(--editor-radius-pill);
+  padding: 2px var(--editor-space-2);
+  border: 0;
+  white-space: nowrap;
+}
+
+.rule-editor .editor-choice-popup {
+  z-index: 1000;
+  overflow: auto;
+  padding: var(--editor-space-1);
+  border: 1px solid var(--editor-line);
+  border-radius: var(--editor-radius);
+  background: var(--editor-panel);
+  box-shadow: var(--editor-popup-shadow);
+}
+.rule-editor .editor-choice-popup [role="option"] {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--editor-space-2);
+  width: 100%;
+  min-height: var(--editor-touch-height);
+  padding: 10px var(--editor-space-3);
+  border: 0;
+  border-radius: var(--editor-radius-sm);
+  background: transparent;
+  text-align: left;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.rule-editor .editor-choice-popup [data-active="true"], .rule-editor .editor-choice-popup [role="option"][aria-selected="true"] {
+  background: var(--editor-accent-faint);
+  color: var(--editor-accent-deep);
+}
+.rule-editor .editor-choice-popup [aria-disabled="true"] { color: var(--editor-muted); cursor: default; }
+.rule-editor .editor-choice-popup small, .rule-editor .editor-choice-popup p {
+  display: block;
+  color: var(--editor-muted);
+  font-size: var(--editor-text-helper);
+}
+.rule-editor .editor-choice-popup p { padding: var(--editor-space-3); }
+
+.rule-editor .editor-choice-popup { position: fixed; box-sizing: border-box; overscroll-behavior: contain; }
+.rule-editor .editor-choice-popup [role="listbox"]:focus { outline: none; }
+.rule-editor .editor-form-popup { padding: var(--editor-space-3); }
+.rule-editor .editor-form-popup p { margin: 0; padding: 0; }
+.rule-editor .editor-direct-value {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  max-width: 100%;
+  min-width: 0;
+  min-height: var(--editor-touch-height);
+  padding: 4px var(--editor-space-2);
+  border: 1px solid transparent;
+  border-radius: var(--editor-radius-sm);
+  background: var(--editor-subtle);
+  color: var(--editor-ink);
+  font-size: var(--editor-text-control);
+  font-weight: 600;
+  line-height: 1.35;
+  text-align: left;
+  overflow-wrap: anywhere;
+}
+.rule-editor .editor-direct-value > svg { flex: 0 0 15px; }
+.rule-editor .editor-direct-value[aria-expanded="true"] {
+  border-color: var(--editor-accent);
+  background: var(--editor-panel);
+}
+.rule-editor .editor-form-popup input, .rule-editor .editor-form-popup select { font-size: var(--editor-text-control); }
+@media (prefers-reduced-motion: reduce) {
+  .rule-editor .editor-spin {
+    animation: none;
+  }
+
+  .rule-editor .editor-button, .rule-editor .editor-icon-button, .rule-editor .flow-chevron, .rule-editor .command-detail-toggle > svg {
+    transition: none;
+  }
+}
+
+@media (max-width: 700px) {
+  .rule-editor .editor-rule-header-actions .editor-icon-button {
+    width: 44px;
+    min-height: 44px;
+  }
+
+  .rule-editor .editor-button, .rule-editor .editor-icon-button, .rule-editor .editor-value-control {
+    min-height: var(--editor-touch-height);
+  }
+
+  .rule-editor .editor-action-tray {
+    padding: var(--editor-space-3) var(--editor-space-4);
+  }
+
+  .rule-editor .editor-action-tray > .editor-button--primary {
+    min-width: 0;
+    flex: 1;
+  }
+
+  .rule-editor .editor-button--compact {
+    min-height: 44px;
+  }
+}

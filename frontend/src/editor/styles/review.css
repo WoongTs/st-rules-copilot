@@ -1,0 +1,393 @@
+/* review: one responsibility; shared values live in tokens.css. */
+
+.rule-editor #editor-inspector-title {
+  scroll-margin-top: 18px;
+}
+
+.rule-editor .editor-inspector {
+  background: var(--editor-panel-soft);
+  border: 1px solid var(--editor-line);
+  border-radius: var(--editor-radius);
+  min-width: 0;
+}
+
+/* Change badges are the entry points; avoid a third duplicate review card. */
+.rule-editor .editor-inspector:not([open]) {
+  display: none;
+}
+
+.rule-editor .editor-diff {
+  list-style: none;
+  padding: 0 var(--editor-space-4) var(--editor-space-4);
+}
+
+.rule-editor .editor-diff li {
+  padding: var(--editor-space-4);
+  border-radius: var(--editor-radius);
+  background: var(--editor-panel);
+  border: 0;
+}
+
+.rule-editor .editor-diff li + li {
+  margin-top: 7px;
+}
+
+.rule-editor .editor-diff li > strong {
+  font-size: 13px;
+}
+
+.rule-editor .editor-change-context {
+  font-size: var(--editor-text-helper);
+  color: var(--editor-muted);
+  overflow-wrap: anywhere;
+  margin-top: var(--editor-space-1);
+}
+
+.rule-editor .editor-change-raw {
+  font-size: var(--editor-text-helper);
+  color: var(--editor-muted);
+  margin-top: 10px;
+}
+
+.rule-editor .editor-change-raw summary {
+  cursor: pointer;
+  padding-block: 3px;
+}
+
+.rule-editor .editor-change-raw pre {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  max-height: 260px;
+  overflow: auto;
+  padding: 7px;
+  background: var(--editor-subtle);
+  border: 1px solid var(--editor-line);
+  border-radius: 4px;
+}
+
+.rule-editor .editor-diff code {
+  display: block;
+  overflow-wrap: anywhere;
+  font-size: var(--editor-text-helper);
+  color: var(--editor-muted);
+}
+
+.rule-editor .editor-diff-values {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--editor-space-3);
+  align-items: center;
+  margin-top: var(--editor-space-3);
+}
+
+.rule-editor .editor-diff-values :is(del, ins) {
+  overflow-wrap: anywhere;
+  padding: 10px 14px;
+  border-radius: var(--editor-radius-sm);
+  font-size: var(--editor-text-body);
+  font-weight: 650;
+}
+
+.rule-editor .editor-diff-values del {
+  color: var(--editor-ink);
+  background: var(--editor-subtle);
+  text-decoration: none;
+}
+
+.rule-editor .editor-diff-values ins {
+  text-decoration: none;
+  color: var(--editor-accent-deep);
+  background: var(--editor-accent-soft);
+}
+
+.rule-editor .editor-diff li button {
+  margin-top: 5px;
+}
+
+.rule-editor .editor-inspector-foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--editor-space-1) var(--editor-space-2);
+  padding: 6px 9px;
+  color: var(--editor-muted);
+  border-top: 1px solid var(--editor-line);
+  font-size: var(--editor-text-helper);
+}
+
+.rule-editor .editor-apply {
+  position: sticky;
+  bottom: 16px;
+  z-index: 4;
+  margin-top: auto;
+  gap: var(--editor-space-3);
+}
+
+.rule-editor .editor-apply-dialog {
+  box-sizing: border-box;
+  overflow: auto;
+  color: var(--editor-ink);
+  width: min(680px, calc(100vw - 40px));
+  max-height: calc(100dvh - 48px);
+  padding: 28px;
+  border: 1px solid var(--editor-dialog-line);
+  border-radius: 28px;
+  background: var(--editor-background);
+  box-shadow: var(--editor-dialog-shadow);
+}
+
+.rule-editor .editor-apply-dialog::backdrop {
+  background: var(--editor-backdrop);
+  backdrop-filter: blur(5px);
+}
+
+.rule-editor .editor-apply-dialog > :is(p,dl,details,ul) {
+  margin-block: var(--editor-space-3);
+}
+
+.rule-editor .editor-apply-dialog h2 {
+  font-size: 28px;
+  font-weight: 750;
+}
+
+.rule-editor .editor-apply-dialog pre {
+  overflow: auto;
+  background: var(--editor-subtle);
+  max-height: 280px;
+  padding: 14px;
+  border-radius: var(--editor-radius-sm);
+  font: 12px/1.6 ui-monospace, monospace;
+}
+
+.rule-editor .editor-apply-dialog summary {
+  cursor: pointer;
+}
+
+.rule-editor .editor-apply-target {
+  display: grid;
+  grid-template-columns: auto minmax(0,1fr);
+  gap: var(--editor-space-1) var(--editor-space-3);
+  font-size: var(--editor-text-helper);
+  color: var(--editor-muted);
+}
+
+.rule-editor .editor-apply-target dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.rule-editor .editor-apply-diff {
+  padding: 0;
+  list-style: none;
+  margin: 0;
+}
+
+.rule-editor .editor-apply-diff li {
+  margin-bottom: var(--editor-space-3);
+  padding: var(--editor-space-5);
+  border-radius: var(--editor-radius-lg);
+  background: var(--editor-panel-soft);
+}
+
+.rule-editor .editor-apply-actions {
+  display: flex;
+  flex-wrap: wrap;
+  margin-top: var(--editor-space-5);
+  justify-content: flex-end;
+  gap: var(--editor-space-3);
+}
+
+.rule-editor .editor-inspector > summary {
+  cursor: pointer;
+  list-style: none;
+}
+
+.rule-editor .editor-inspector > summary::-webkit-details-marker {
+  display: none;
+}
+
+.rule-editor .editor-apply-status {
+  min-width: 0;
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.rule-editor .editor-review-heading {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  margin-bottom: 26px;
+}
+
+.rule-editor .editor-review-heading .editor-icon-button {
+  background: transparent;
+  border: 0;
+}
+
+.rule-editor .editor-review-body {
+  display: grid;
+  gap: 20px;
+}
+
+.rule-editor .editor-review-rule, .rule-editor .editor-review-location {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+}
+
+.rule-editor .editor-review-rule {
+  font-size: var(--editor-text-section);
+  font-weight: 700;
+}
+
+.rule-editor .editor-review-location {
+  font-size: 16px;
+}
+
+.rule-editor .editor-apply-diff li > strong {
+  font-size: var(--editor-text-body);
+}
+
+.rule-editor .editor-apply-diff li > small {
+  display: block;
+  margin-top: var(--editor-space-1);
+  color: var(--editor-muted);
+}
+
+.rule-editor .editor-review-values {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+  align-items: center;
+  gap: var(--editor-space-4);
+  margin-top: 20px;
+}
+
+.rule-editor .editor-review-before, .rule-editor .editor-review-after {
+  display: grid;
+  place-items: center;
+  min-height: 72px;
+  padding: 14px var(--editor-space-3);
+  border-radius: var(--editor-radius);
+  font-size: clamp(var(--editor-text-body), 2vw, var(--editor-text-value));
+  font-weight: 750;
+  overflow-wrap: anywhere;
+}
+
+.rule-editor .editor-review-before {
+  color: var(--editor-ink);
+  background: var(--editor-subtle);
+}
+
+.rule-editor .editor-review-after {
+  color: var(--editor-accent-deep);
+  background: var(--editor-accent-soft);
+}
+
+.rule-editor .editor-review-values > svg {
+  color: var(--editor-accent);
+}
+
+.rule-editor .editor-review-notice {
+  color: var(--editor-muted);
+  font-size: 14px;
+}
+
+.rule-editor .editor-apply-actions > .editor-button {
+  min-height: 46px;
+  min-width: 150px;
+}
+
+.rule-editor .editor-review-target-details {
+  font-size: var(--editor-text-helper);
+  background: transparent;
+}
+
+.rule-editor .editor-review-target-details > summary {
+  font-size: var(--editor-text-helper);
+  font-weight: 400;
+  padding: var(--editor-space-2) var(--editor-space-4);
+  color: var(--editor-muted);
+}
+
+.rule-editor .editor-review-rule > strong {
+  font-size: inherit;
+}
+
+.rule-editor .editor-inspector > summary > .flow-chevron {
+  margin-left: auto;
+}
+
+@media (max-width: 1050px) {
+  .rule-editor .editor-inspector {
+    position: static;
+  }
+}
+
+@media (max-width: 700px) {
+  .rule-editor .editor-apply {
+    bottom: 12px;
+  }
+
+  .rule-editor .editor-apply-status {
+    flex: 1 1 100%;
+    font-size: var(--editor-text-helper);
+  }
+
+  .rule-editor .editor-apply-dialog {
+    width: 100%;
+    height: 100dvh;
+    max-width: none;
+    max-height: none;
+    margin: 0;
+    padding: var(--editor-space-5) 18px max(20px, env(safe-area-inset-bottom));
+    border: 0;
+    border-radius: 0;
+  }
+
+  .rule-editor .editor-apply-dialog[open] {
+    display: flex;
+    flex-direction: column;
+  }
+
+  .rule-editor .editor-review-heading {
+    margin-bottom: 28px;
+  }
+
+  .rule-editor .editor-review-body {
+    gap: 20px;
+    flex: 1;
+    align-content: start;
+  }
+
+  .rule-editor .editor-review-rule {
+    font-size: 21px;
+  }
+
+  .rule-editor .editor-apply-diff li {
+    padding: 20px;
+  }
+
+  .rule-editor .editor-review-values {
+    gap: 10px;
+  }
+
+  .rule-editor .editor-review-before, .rule-editor .editor-review-after {
+    font-size: var(--editor-text-mobile-value);
+    min-height: 78px;
+    padding: 14px var(--editor-space-2);
+  }
+
+  .rule-editor .editor-apply-actions {
+    position: sticky;
+    bottom: 0;
+    margin-top: var(--editor-space-5);
+    padding: var(--editor-space-3);
+    flex-wrap: nowrap;
+  }
+
+  .rule-editor .editor-apply-actions > .editor-button {
+    min-width: 0;
+    flex: 1;
+  }
+}
