@@ -12,6 +12,18 @@
   검증하지 않는다.
 - readback이 확인하지 못한 write를 성공으로 보고하지 않는다.
 
+## 공개 저장소의 관리자 신원
+
+- private 개발 신원과 공개 관리자 신원을 분리한다. 공개 관리자 commit의 author/committer는
+  `WoongTs`의 GitHub noreply 신원을 사용하며, 실제 push 인증 계정도 `WoongTs`여야 한다.
+- private export 도구가 새 checkout에 신원 설정과 commit/merge/message/push 훅을 설치한다.
+  push 전에 전체 커밋 이력의 원본 신원·서명·공동 작성자와 비공개 파일·값을 검사한다.
+- 전용 게시 명령은 선택한 토큰의 로그인과 계정 ID를 GitHub에서 확인하고 같은 토큰을 Git에
+  전달한다. 전역 개인 계정으로 fallback하지 않는다. 자격 증명은 파일·일반 로그에 남기지 않는다.
+- 공개 일시 중지는 명시적인 재개 지시 전까지 유지한다. 새 export도 기본 잠금 상태다.
+- 로컬 훅은 의도적인 우회를 막는 보안 경계가 아니다. 훅 우회와 웹/API를 이용한 우회 게시를
+  금지하며, 게시 후 CI 검사는 개인정보 유출 예방을 대신하지 못한다.
+
 ## PAT 저장
 
 ```text
