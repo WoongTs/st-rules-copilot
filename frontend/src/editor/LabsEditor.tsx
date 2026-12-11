@@ -1,10 +1,11 @@
 import { useCallback, useEffect, useMemo, useState, useRef } from 'react';
 import { Link, useBlocker, useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom';
-import { ArrowLeft, RefreshCw, Search } from 'lucide-react';
+import { ArrowLeft, PlugZap, RefreshCw, Search } from 'lucide-react';
 import { EditorShell, EmptyState, RuleList, useRead } from './RuleEditorApp';
 import { RuleDetail, type DraftEdit } from './RuleDetail';
 import { DeviceIconsProvider } from './ui';
 import { editorGet, webRuleReader as reader, webReviewTransport } from './web-transport';
+import { isConnectionError } from './api';
 import { ReviewTransportProvider } from './editor-services';
 import { createContextPool } from './command-context';
 import { deviceNamesFor } from './display-model';
@@ -17,7 +18,8 @@ type Session={scope:string;connected:boolean;credential:string|null;expiresAt?:s
 const emptyDevices:Awaited<ReturnType<typeof reader.devices>>=[];
 
 export default function LabsEditor(){
-  const [session,setSession]=useState<Session>();
+  // undefined: checking or unavailable; null: a connection is required.
+  const [session,setSession]=useState<Session|null>();
   const [error,setError]=useState('');
   const location=useLocation();
   const check=useCallback(async()=>{
@@ -25,7 +27,10 @@ export default function LabsEditor(){
       const next=await editorGet<Session>('session');
       if(editorMemory.scope && editorMemory.scope!==next.scope)clearEditorMemory();
       editorMemory.scope=next.scope;setSession(next);setError('');
-    }catch{setError('연결 상태를 확인하지 못했습니다. 다시 확인하거나 PAT를 연결하세요.');setSession(undefined);}
+    }catch(cause){
+      if(isConnectionError(cause)){setSession(null);setError('');}
+      else{setSession(undefined);setError('잠시 후 다시 확인해 주세요. 문제가 계속되면 네트워크 연결을 확인해 주세요.');}
+    }
   },[]);
   useEffect(()=>{void check();const focus=()=>void check();window.addEventListener('focus',focus);return()=>window.removeEventListener('focus',focus);},[check]);
   useEffect(()=>{
@@ -34,8 +39,10 @@ export default function LabsEditor(){
     return()=>clearTimeout(timer);
   },[session?.expiresAt]);
   const expired=useCallback(()=>setSession(s=>s?{...s,connected:false}:s),[]);
-  if(!session?.connected)return <EditorShell labs><EmptyState icon={<RefreshCw size={24}/>} title={session?'SmartThings 연결이 필요합니다':error?'연결 상태 확인 실패':'연결 확인 중'} message={error || (session?'편집 중인 변경은 이 탭에 유지됩니다. 연결한 뒤 돌아오세요.':undefined)}>
-    {(session||error)&&<><Link className="editor-button editor-button--primary" to="/connect" onClick={()=>{editorMemory.pending=location.pathname+location.search;}}>SmartThings 연결</Link><button className="editor-button" onClick={()=>void check()}>다시 확인</button></>}
+  const needsConnection=session!==undefined&&!session?.connected;
+  if(!session?.connected)return <EditorShell labs><EmptyState icon={needsConnection?<PlugZap size={24}/>:<RefreshCw size={24}/>} title={needsConnection?'SmartThings를 연결해 주세요':error?'연결 상태 확인 실패':'연결 확인 중'} message={needsConnection?'PAT를 연결하면 내 룰을 불러와 편집할 수 있습니다.'+(editorMemory.draft?' 편집 중인 변경은 이 탭에 유지됩니다. 연결한 뒤 돌아오세요.':''):error||undefined} error={!!error} busy={!needsConnection&&!error}>
+    {needsConnection&&<Link className="editor-button editor-button--primary" to="/connect" onClick={()=>{editorMemory.pending=location.pathname+location.search;}}>SmartThings 연결</Link>}
+    {(needsConnection||error)&&<button className="editor-button" onClick={()=>void check()}>다시 확인</button>}
   </EmptyState></EditorShell>;
   return <ReviewTransportProvider transport={webReviewTransport}><LabWorkspace key={session.scope+session.credential} onConnectionError={expired}/></ReviewTransportProvider>;
 }
