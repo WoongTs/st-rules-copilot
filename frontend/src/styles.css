@@ -251,6 +251,40 @@ h3 {
   color: var(--text-secondary);
 }
 
+/* Compact Labs entry: keep the action next to its title at every viewport. */
+.labs-entry {
+  padding: 16px 20px;
+}
+
+.labs-entry .panel-card-header {
+  flex-direction: row;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 8px 12px;
+  margin-bottom: 8px;
+  padding-bottom: 0;
+  border-bottom: 0;
+}
+
+.labs-entry .panel-card-title-group {
+  min-width: 0;
+}
+
+.labs-entry .panel-card-extra {
+  flex-shrink: 0;
+}
+
+.labs-entry .panel-card-extra button {
+  width: auto;
+  min-height: 40px;
+  padding: 8px 14px;
+}
+
+.labs-entry .panel-card-content p {
+  margin: 0;
+  font-size: 0.85rem;
+}
+
 /* Status Panel */
 .status-panel {
   align-items: center;

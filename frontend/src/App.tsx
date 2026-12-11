@@ -11,6 +11,7 @@ import {
   Monitor,
   ChevronDown,
   ChevronUp,
+  FlaskConical,
   LayoutDashboard
 } from "lucide-react";
 import { FormEvent, useEffect, useMemo, useRef, useState } from "react";
@@ -464,6 +465,28 @@ export default function App({ localEditor = false }: { localEditor?: boolean }) 
   }, [connected, hasConnectionFlow, localEditor, navigate]);
   const showConnectedDashboard = connected && !hasConnectionFlow;
   const isError = connectState === "error" || loadState === "error";
+  const labsEntry = !localEditor && !hasConnectionFlow && (
+    <Card
+      className="labs-entry"
+      title="실험실 - Rules GUI 편집기"
+      icon={<FlaskConical size={18} aria-hidden="true" />}
+      extra={
+        <Button variant="secondary" aria-label="Rules GUI 편집기 열기" onClick={() => {
+          const path = '/labs/rules' + (selectedLocationId ? '?' + new URLSearchParams({locationId:selectedLocationId}) : '');
+          if (connected) {
+            const target = editorMemory.draft?.target.split(':');
+            navigate(target?.length === 2 ? ruleEditorPath(target[0], target[1]) : path);
+          } else {
+            editorMemory.pending = path;
+            document.getElementById('pat')?.focus();
+            document.getElementById('pat')?.scrollIntoView({block:'center', behavior:'smooth'});
+          }
+        }}>열기</Button>
+      }
+    >
+      <p className="muted">기존 룰을 흐름으로 보고 수정할 수 있습니다. 변경 검토 후 적용하면 실제 룰에 저장됩니다.</p>
+    </Card>
+  );
 
   return (
     <main className="app-shell">
@@ -670,6 +693,7 @@ export default function App({ localEditor = false }: { localEditor?: boolean }) 
           </Card>
           )}
           {!hasConnectionFlow && <AiLaunchSection connected={showConnectedDashboard} />}
+          {labsEntry}
         </>
       ) : (
         <>
@@ -680,6 +704,8 @@ export default function App({ localEditor = false }: { localEditor?: boolean }) 
           </section>
 
           <AiLaunchSection connected={showConnectedDashboard} />
+
+          {labsEntry}
 
           <Card
             title="스마트싱스 상태 요약"
@@ -877,17 +903,6 @@ export default function App({ localEditor = false }: { localEditor?: boolean }) 
         </div>
       )}
 
-      {!localEditor && !hasConnectionFlow && <Card title="실험실 · 룰 편집기" icon={<LayoutDashboard size={16} />}>
-        <p className="muted">기존 룰을 흐름으로 보고 수정할 수 있습니다. 변경 검토 후 적용하면 실제 룰에 저장됩니다.</p>
-        <Button variant="secondary" onClick={() => {
-          const path = '/labs/rules' + (selectedLocationId ? '?' + new URLSearchParams({locationId:selectedLocationId}) : '');
-          if (connected) {
-            const target=editorMemory.draft?.target.split(':');
-            navigate(target?.length===2 ? ruleEditorPath(target[0],target[1]) : path);
-          }
-          else {editorMemory.pending=path; document.getElementById('pat')?.focus();document.getElementById('pat')?.scrollIntoView({block:'center',behavior:'smooth'});}
-        }}>룰 편집기 열기</Button>
-      </Card>}
       <footer className="app-footer">
         <span className="app-footer-text">
           © 2026 SmartThings Rules Copilot. Open Beta.
