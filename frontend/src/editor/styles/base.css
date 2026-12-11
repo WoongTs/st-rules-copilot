@@ -7,6 +7,11 @@
   font-display: swap;
 }
 
+/* Opening details must not change the page width and rewrap controls above them. */
+html:has(.rule-editor) {
+  scrollbar-gutter: stable;
+}
+
 /* base: one responsibility; shared values live in tokens.css. */
 
 .rule-editor {

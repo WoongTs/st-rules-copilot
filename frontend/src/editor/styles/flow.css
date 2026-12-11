@@ -274,6 +274,13 @@
 }
 
 .rule-editor .flow-condition-source {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  border: 0;
+  background: transparent;
+  cursor: pointer;
+  padding: 6px 0;
   font-size: var(--editor-text-helper);
   color: var(--editor-muted);
   grid-column: auto;
@@ -282,15 +289,26 @@
   white-space: nowrap;
 }
 
-.rule-editor .flow-condition-source summary {
-  cursor: pointer;
-  padding: 6px 0;
+.rule-editor .flow-condition-source > svg {
+  transform: rotate(-90deg);
 }
 
-.rule-editor .flow-condition-source pre {
+.rule-editor .flow-condition-source[aria-expanded="true"] > svg {
+  transform: none;
+}
+
+.rule-editor .flow-condition-json {
+  margin-top: var(--editor-space-2);
+  padding: var(--editor-space-4);
+  min-width: 0;
   max-height: 240px;
   overflow: auto;
   white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  border: 1px solid var(--editor-line);
+  border-radius: var(--editor-radius);
+  background: var(--editor-panel-soft);
+  font-size: var(--editor-text-helper);
 }
 
 .rule-editor .flow-branch > .flow-stream {
@@ -709,16 +727,6 @@
   margin: 7px 0;
 }
 
-.rule-editor .flow-condition-source[open] {
-  grid-column: 1 / -1;
-  justify-self: stretch;
-  white-space: normal;
-}
-
-.rule-editor .flow-condition-source[open] > summary {
-  margin-bottom: 6px;
-}
-
 .rule-editor .editor-device-note {
   font-size: var(--editor-text-helper);
 }
@@ -902,16 +910,7 @@
     grid-column: 3;
     grid-row: 1;
     align-self: center;
-  }
-
-  .rule-editor .flow-decision-head[data-root="true"] > .flow-condition-source > summary {
     padding: 0;
-  }
-
-  .rule-editor .flow-decision-head[data-root="true"] > .flow-condition-source[open] {
-    grid-column: 1 / -1;
-    grid-row: 3;
-    margin-top: var(--editor-space-2);
   }
 
   .rule-editor .flow-decision-head[data-root="true"] > .flow-layout-toggle {
@@ -919,7 +918,4 @@
     grid-row: 3;
   }
 
-  .rule-editor .flow-decision-head[data-root="true"]:has(.flow-layout-toggle) > .flow-condition-source[open] {
-    grid-row: 4;
-  }
 }

@@ -353,8 +353,26 @@
   gap: 3px 9px;
 }
 
-.rule-editor .editor-rule-title h2 {
+.rule-editor .editor-rule-name {
   order: -1;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  max-width: 100%;
+  min-width: 0;
+}
+
+.rule-editor .editor-rule-name .editor-title-edit {
+  flex: 0 0 32px;
+  width: 32px;
+  min-height: 32px;
+  border: 0;
+  background: transparent;
+  color: var(--editor-muted);
+}
+
+.rule-editor .editor-rule-title h2 {
+  min-width: 0;
   line-height: 1.25;
   overflow-wrap: anywhere;
   font-size: clamp(23px, 2.1vw, 30px);
@@ -620,6 +638,12 @@
   .rule-editor .editor-rule-title h2 {
     scroll-margin-top: 16px;
     font-size: 24px;
+  }
+
+  .rule-editor .editor-rule-name .editor-title-edit {
+    flex-basis: 40px;
+    width: 40px;
+    min-height: 40px;
   }
 
   .rule-editor .editor-library {

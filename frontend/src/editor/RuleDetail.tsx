@@ -85,7 +85,28 @@ export function RuleDetail({
   const nameChanged = namePath && changedPaths.has(formatPath(namePath));
   const status = typeof original.status === "string" ? original.status : rule.status;
   const previousEdit = useRef<DraftEdit | null>(null);
+  const moreDetails = useRef<HTMLDetailsElement>(null);
   const nameErrorId = useId();
+  const nameFormId = useId();
+  useEffect(() => {
+    const details = moreDetails.current;
+    function outside(event: Event) {
+      if (details?.open && event.target instanceof Node && !details.contains(event.target)) details.open = false;
+    }
+    function escape(event: KeyboardEvent) {
+      if (event.key !== "Escape" || !details?.open) return;
+      details.open = false;
+      details.querySelector("summary")?.focus({ preventScroll: true });
+    }
+    document.addEventListener("pointerdown", outside);
+    document.addEventListener("focusin", outside);
+    document.addEventListener("keydown", escape);
+    return () => {
+      document.removeEventListener("pointerdown", outside);
+      document.removeEventListener("focusin", outside);
+      document.removeEventListener("keydown", escape);
+    };
+  }, []);
   useEffect(() => {
     const previous = previousEdit.current;
     previousEdit.current = edit;
@@ -142,26 +163,30 @@ export function RuleDetail({
             </span>
             {edit?.dirty && <span className="editor-change-badge">입력 중</span>}
           </div>
-          <h2 id="editor-rule-title" tabIndex={-1}>{projection.name}</h2>
+          <div className="editor-rule-name">
+            <h2 id="editor-rule-title" tabIndex={-1}>{projection.name}</h2>
+            {namePath && <button type="button" id={editButtonId("name")}
+              className="editor-icon-button editor-title-edit" aria-label="이름 편집" title="이름 편집"
+              aria-expanded={!!nameEdit} aria-controls={nameEdit ? nameFormId : undefined}
+              onClick={() => {
+                if (nameEdit) document.getElementById(nameFormId)?.querySelector("input")?.focus();
+                else controls.onStartEdit({ kind: "name", dirty: false, value: projection.name });
+              }}><Pencil size={16} aria-hidden="true" /></button>}
+          </div>
         </div>
         <div className="editor-rule-header-actions">
-          <details className="editor-detail-id"><summary>더보기</summary>
+          <details className="editor-detail-id" ref={moreDetails}><summary>더보기</summary>
             <div className="editor-rule-tools">
               <button type="button" className="editor-button editor-button--text" aria-label="원본 다시 조회" onClick={event => {
                 onRefresh(); event.currentTarget.closest("details")?.removeAttribute("open");
               }}><RefreshCw size={15} aria-hidden="true" />원본 다시 조회</button>
-              {namePath && !nameEdit ? <button type="button" id={editButtonId("name")}
-                className="editor-button editor-button--text" aria-label="이름 편집" onClick={event => {
-                  controls.onStartEdit({ kind: "name", dirty: false, value: projection.name });
-                  event.currentTarget.closest("details")?.removeAttribute("open");
-                }}><Pencil size={15} aria-hidden="true" />이름 편집</button> : null}
               {nameChanged && <p className="editor-source-value">원본 이름 {String(original.name)}</p>}
               <span>Rule ID</span><code>{rule.id}</code><p>상태 {status ?? "미제공"}</p>
             </div>
           </details>
         </div>
         {namePath && nameEdit ? (
-          <form className="editor-name-form" onSubmit={(event) => {
+          <form id={nameFormId} className="editor-name-form" onSubmit={(event) => {
             event.preventDefault();
             try {
               onDraftChange(editDraft(draft, namePath, nameEdit.value));
@@ -230,6 +255,7 @@ function foldedStatus(cards: RuleCard[], controls: CardControls): string {
 }
 
 function FlowNode({ card, controls, depth }: { card: RuleCard; controls: CardControls; depth: number }) {
+  const [conditionSourceOpen, setConditionSourceOpen] = useState(false);
   const children = [...(card.cards ?? []), ...(card.then ?? []), ...(card.else ?? [])];
   const localIssues = controls.issues.filter(issue => card.path.every((v, i) => issue.path[i] === v)
     && !children.some(child => child.path.every((v, i) => issue.path[i] === v)));
@@ -298,11 +324,13 @@ function FlowNode({ card, controls, depth }: { card: RuleCard; controls: CardCon
             aria-pressed={split} onClick={() => { if (!split) controls.toggleDecision(node.id); }}>
             <Columns2 size={16} aria-hidden="true" />좌우</button>
         </div>}
-        <details className="flow-condition-source">
-          <summary>조건 상세</summary>
-          <pre tabIndex={0}>{asJson(Object.fromEntries((card.conditions ?? []).map(condition => [String(condition.path.at(-1)), getRuleValue(controls.draft, condition.path) ?? null])))}</pre>
-        </details>
+        <button type="button" className="flow-condition-source" aria-expanded={conditionSourceOpen}
+          aria-controls={`${node.id}-condition-source`} onClick={() => setConditionSourceOpen(open => !open)}>
+          <ChevronDown size={12} aria-hidden="true" />조건 상세
+        </button>
       </div>
+      {conditionSourceOpen && <pre id={`${node.id}-condition-source`} className="flow-condition-json" tabIndex={0}
+        aria-label={`${label} 상세 JSON`}>{asJson(Object.fromEntries((card.conditions ?? []).map(condition => [String(condition.path.at(-1)), getRuleValue(controls.draft, condition.path) ?? null])))}</pre>}
       {singlePath ? <div className="flow-single-path" role="group" aria-label={`${label} 맞으면`}>
         <FlowList cards={card.then ?? []} controls={controls} sequence={card.thenSequence} depth={depth + 1}/>
       </div> : <div className="flow-branches">
