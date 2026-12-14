@@ -1,5 +1,5 @@
 import { z } from "zod";
-export { toolDescriptions, toolNames, toolSummaries } from "./ai-instructions";
+export { mcpRuleStatusChangesPaused, toolDescriptions, toolNames, toolSummaries } from "./ai-instructions";
 
 export const locationIdSchema = z
   .string()
@@ -17,13 +17,18 @@ export const deviceListCursorSchema = z.coerce
   .nonnegative()
   .max(Number.MAX_SAFE_INTEGER)
   .optional()
-  .describe("Optional nextCursor from a previous GPT Actions listDevices result.");
+  .describe("Optional nextCursor from a previous listDevices result. Continue while hasMore is true. Use the example index only on the final page if present.");
 
 export const ruleIdSchema = z
   .string()
   .trim()
   .min(1)
   .describe("SmartThings Rule ID shown to the user.");
+
+// Editor sessions validate path components strictly. Keep the Actions and text MCP schemas intact.
+export const editorId = z.string().regex(/^[\w-]{1,256}$/);
+export const editorRulesSchema = z.strictObject({ locationId: editorId });
+export const editorDetailSchema = editorRulesSchema.extend({ ruleId: editorId });
 
 export const ruleJsonSchema = z
   .object({
@@ -42,8 +47,13 @@ export const targetRuleStatusSchema = z
 export const ruleJsonReferenceCheckSchema = z.object({
   locationId: locationIdSchema,
   ruleJson: ruleJsonSchema.describe(
-    "SmartThings Rule JSON drafted before calling this reference check."
+    "Full draft for read-only reference checks. For updates, display the saved original and this exact checked replacement as two complete JSON blocks. Recheck every edit before requesting approval."
   )
+});
+
+export const editorDiagnosticSchema = z.strictObject({
+  locationId: editorId,
+  ruleJson: ruleJsonSchema.describe("Standalone reference diagnosis of the supplied Rule JSON.")
 });
 
 export const createRuleConfirmedSchema = ruleJsonReferenceCheckSchema.extend({
@@ -56,7 +66,7 @@ export const updateRuleConfirmedSchema = z.object({
   locationId: locationIdSchema,
   ruleId: ruleIdSchema,
   ruleJson: ruleJsonSchema.describe(
-    "Final full SmartThings RuleRequest JSON shown to the user in chat. Include name/actions and optional sequence/timeZoneId; omit read-only response fields."
+    "Exact checked replacement shown alongside the saved original and explicitly approved in chat. Include name/actions and optional sequence/timeZoneId. Omit read-only response fields."
   )
 });
 

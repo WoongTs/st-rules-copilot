@@ -1,5 +1,5 @@
-import { Sparkles, Copy, ExternalLink, HelpCircle, X } from "lucide-react";
-import { useEffect, useLayoutEffect, useMemo, useState, useRef } from "react";
+import { Sparkles, Check, Copy, ExternalLink, HelpCircle, X } from "lucide-react";
+import { useEffect, useLayoutEffect, useState, useRef } from "react";
 import Button from "./Button";
 import Card from "./Card";
 
@@ -57,7 +57,7 @@ const SUPPORTED_FEATURES = [
   {
     id: "rules-summary",
     label: "Rules 조회",
-    description: "Rule 이름, ID, location 기준 요약과 기존 Rule 본문 상세를 조회합니다."
+    description: "장소별로 룰 이름과 활성 상태를 확인하고, 원하는 룰의 조건과 동작을 살펴봅니다. 룰 켜기·끄기는 일시 중단했습니다."
   },
   {
     id: "rules-create",
@@ -73,30 +73,85 @@ const SUPPORTED_FEATURES = [
     id: "rules-delete",
     label: "Rules 삭제",
     description: "채팅창 내에서 삭제하려는 자동화 규칙을 사전에 검토하고, 사용자의 명시적인 확인을 거쳐 스마트싱스 계정에서 영구 삭제합니다."
-  },
-  {
-    id: "rules-status",
-    label: "Rules 켜기/끄기",
-    description: "기존 Rules를 삭제하지 않은 상태에서, 사용자 승인 하에 활성화하거나 비활성화합니다."
   }
 ];
 
-const SETUP_STEPS = {
-  chatgpt: [
-    "웹 브라우저에서 ChatGPT에 로그인한 뒤, Plugins(플러그인) 화면을 엽니다.",
-    "＋ 버튼을 누르고 ‘Add custom MCP server’(사용자 지정 MCP 서버 추가)를 선택하세요.",
-    "이름에 ‘SmartThings Rules Copilot’을 입력하고, Connection의 Server URL에 아래 연결 주소를 복사해 붙여넣으세요.",
-    "인증 방식은 ‘OAuth’를 선택하세요. SmartThings 접근을 승인하기 위한 설정입니다. PAT는 ChatGPT 설정이나 대화창에 입력하지 마세요.",
-    "접근 권한과 주의사항을 읽고 ‘I understand and want to continue’에 체크한 뒤, ‘Create as a plugin’을 누르세요.",
-    "Copilot 연결 승인 화면이 열리면 요청한 권한을 확인하고 ‘연결 승인’을 누르세요. PAT 등록을 요청하면 이 웹앱에서 등록한 뒤 승인을 이어가세요.",
-    "만들어진 플러그인을 설치(Install)하세요. 새 대화의 입력창에서 @를 입력해 ‘SmartThings Rules Copilot’을 선택하고, ‘연결 상태와 기기 목록을 확인해 줘’라고 요청하면 됩니다."
-  ],
-  claude: [
-  "Claude에서 'connector 추가 - 커스텀 커넥터 추가' 화면을 엽니다.",
-  "원격 MCP 서버 URL에 아래 주소를 붙여넣습니다.",
-  "연결 승인을 마친 뒤 대화에서 커넥터를 사용하도록 선택하고 ‘연결 상태를 확인해 줘’라고 요청하세요."
-  ]
-};
+const connectorName = "SmartThings Rules Copilot";
+
+type Provider = keyof typeof AI_DESTINATIONS;
+
+function ConnectionGuide({ provider }: { provider: Provider }) {
+  const isChatGPT = provider === "chatgpt";
+  const fields = [
+    ...(isChatGPT ? [{ label: "이름", value: connectorName }] : []),
+    { label: "서버 URL", value: `${appOrigin()}/mcp` }
+  ];
+  const [feedback, setFeedback] = useState<{ label: string; copied: boolean } | null>(null);
+
+  async function copy(label: string, value: string) {
+    try {
+      await navigator.clipboard.writeText(value);
+      setFeedback({ label, copied: true });
+    } catch {
+      setFeedback({ label, copied: false });
+    }
+  }
+
+  return (
+    <div className="connector-guide">
+      <div className="connector-fields">
+        {fields.map(({ label, value }) => {
+          const active = feedback?.label === label;
+          const copied = active && feedback.copied;
+          return (
+            <div className="connector-copy-row" key={label}>
+              <span className="connector-field-label">{label}</span>
+              <code>{value}</code>
+              <Button
+                type="button"
+                variant="secondary"
+                aria-label={`${label} 복사`}
+                icon={copied ? <Check size={15} /> : <Copy size={15} />}
+                onClick={() => void copy(label, value)}
+              >
+                복사
+              </Button>
+              {active && !copied && (
+                <span className="connector-copy-error" role="alert">복사하지 못했습니다. 위 내용을 직접 선택해 복사하세요.</span>
+              )}
+            </div>
+          );
+        })}
+        <span className="connector-copy-status" role="status">
+          {feedback?.copied && `${feedback.label} 복사 완료`}
+        </span>
+      </div>
+      <ol className="connector-steps">
+        <li>
+          <a className="text-link" href={`${AI_DESTINATIONS[provider]}/plugins`} target="_blank" rel="noreferrer">
+            플러그인 화면 <ExternalLink size={14} />
+          </a>에서 <strong>추가 → {isChatGPT ? "사용자 지정 MCP 서버 추가" : "커스텀 커넥터 추가"}</strong>를 선택하세요.
+        </li>
+        {isChatGPT ? (
+          <>
+            <li>위 이름과 서버 URL을 입력하고 인증은 <strong>OAuth</strong>로 두세요.</li>
+            <li>주의사항을 읽고 체크한 뒤 <strong>플러그인으로 생성</strong> → <strong>계속</strong>을 누르세요.</li>
+          </>
+        ) : (
+          <>
+            <li>서버 URL을 붙여넣고 <strong>계속</strong>을 누르세요.</li>
+            <li>자동으로 채워진 이름과 <strong>OAuth</strong> 설정을 그대로 두고 <strong>추가</strong>를 누르세요.</li>
+          </>
+        )}
+        <li>Rules Copilot에서 요청 권한을 확인하고 <strong>연결 승인</strong>을 누르세요.</li>
+        {isChatGPT && <li>새 대화에서 <strong>@</strong>를 입력하고 플러그인 목록에서 등록한 이름을 선택하세요.</li>}
+      </ol>
+      {!isChatGPT && <p>연결되면 새 대화에서 바로 사용할 수 있습니다.</p>}
+      <p className="muted">대화형 룰 편집기는 실험실 기능입니다.</p>
+      {isChatGPT && <p className="muted">기존 GPTs 방식의 연결은 GPTs 지원 종료일에 함께 종료됩니다.</p>}
+    </div>
+  );
+}
 
 interface AiLaunchSectionProps {
   connected: boolean;
@@ -104,10 +159,9 @@ interface AiLaunchSectionProps {
 
 export default function AiLaunchSection({ connected }: AiLaunchSectionProps) {
   const [activeFeature, setActiveFeature] = useState<string | null>(null);
-  const [guide, setGuide] = useState<"chatgpt" | "claude" | null>(null);
+  const [guide, setGuide] = useState<Provider | null>(null);
   const guideName = guide === "chatgpt" ? "ChatGPT" : "Claude";
   const dialogRef = useRef<HTMLDivElement>(null);
-  const [copyMessage, setCopyMessage] = useState("");
   const [isHoverSupported, setIsHoverSupported] = useState(false);
   const [bubbleStyle, setBubbleStyle] = useState<React.CSSProperties>({
     visibility: "hidden"
@@ -145,8 +199,6 @@ export default function AiLaunchSection({ connected }: AiLaunchSectionProps) {
     setBubbleStyle({ visibility: "hidden" });
   }, [activeFeature]);
 
-  const connectorUrl = useMemo(() => `${appOrigin()}/mcp`, []);
-
   useEffect(() => {
     const mediaQuery = window.matchMedia("(hover: hover)");
     setIsHoverSupported(mediaQuery.matches);
@@ -165,7 +217,6 @@ export default function AiLaunchSection({ connected }: AiLaunchSectionProps) {
     }
 
     const previousFocus = document.activeElement as HTMLElement | null;
-    setCopyMessage("");
     dialogRef.current?.querySelector<HTMLButtonElement>("button")?.focus();
     function closeOnEscape(event: KeyboardEvent) {
       if (event.key === "Escape") {
@@ -192,15 +243,6 @@ export default function AiLaunchSection({ connected }: AiLaunchSectionProps) {
       previousFocus?.focus();
     };
   }, [guide]);
-
-  async function copyConnectorUrl() {
-    try {
-      await navigator.clipboard.writeText(connectorUrl);
-      setCopyMessage("Connector URL을 복사했습니다.");
-    } catch {
-      setCopyMessage("복사하지 못했습니다. URL을 직접 선택해 복사하세요.");
-    }
-  }
 
   return (
     <>
@@ -327,7 +369,7 @@ export default function AiLaunchSection({ connected }: AiLaunchSectionProps) {
             ref={dialogRef}
             aria-labelledby="ai-guide-title"
             aria-modal="true"
-            className="modal-panel"
+            className="modal-panel ai-guide-panel"
             role="dialog"
           >
             <div className="modal-header">
@@ -341,32 +383,7 @@ export default function AiLaunchSection({ connected }: AiLaunchSectionProps) {
                 <X size={18} />
               </button>
             </div>
-            {guide === "chatgpt" && (
-              <p className="muted">
-                처음 한 번만 아래 순서로 등록해 주세요. 이미 등록했다면 마지막 단계부터 진행하면 됩니다.
-                {" "}<a href="https://chatgpt.com/plugins" target="_blank" rel="noreferrer">ChatGPT 플러그인 화면 열기</a>
-              </p>
-            )}
-            <ol className="claude-guide-steps">
-              {SETUP_STEPS[guide].map((step) => (
-                <li key={step}>{step}</li>
-              ))}
-            </ol>
-            <div className="connector-copy-row">
-              <code>{connectorUrl}</code>
-              <Button
-                type="button"
-                variant="secondary"
-                icon={<Copy size={16} />}
-                onClick={() => void copyConnectorUrl()}
-              >
-                복사
-              </Button>
-            </div>
-            {copyMessage && <p className="copy-message" role="status">{copyMessage}</p>}
-            {guide === "chatgpt" && (
-              <p className="muted">기존 GPTs 방식의 연결은 GPTs 지원 종료일에 함께 종료됩니다.</p>
-            )}
+            <ConnectionGuide provider={guide} />
           </div>
         </div>
       )}

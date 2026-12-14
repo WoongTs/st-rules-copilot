@@ -1,5 +1,6 @@
-import { useEffect, useLayoutEffect, useRef, type KeyboardEvent, type ReactNode } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import { createPortal } from "react-dom";
+import { ChevronRight } from "lucide-react";
 
 export function anchorAttributes(id: string, open: boolean, popup: "dialog" | "listbox" = "dialog") {
   return { id, "aria-haspopup": popup, "aria-expanded": open, "aria-controls": open ? id + "-panel" : undefined,
@@ -9,12 +10,24 @@ export function anchorAttributes(id: string, open: boolean, popup: "dialog" | "l
   };
 }
 
+export function SettingsButton({ anchorId, open, label, owner, onClick }: {
+  anchorId: string; open: boolean; label: string; owner?: string; onClick: () => void;
+}) {
+  return <button type="button" {...anchorAttributes(anchorId, open)} className="editor-direct-value editor-field-settings"
+    data-edit-owner={owner} title={label} aria-label={label} onClick={onClick}>
+    <ChevronRight size={18} aria-hidden="true"/>
+  </button>;
+}
+
 /** The button remains in the flow. Menus and forms share only placement, dismissal and focus. */
 export function AnchoredEditor({ anchorId, label, children, list = false, dirty = false, focusKey, cancel }: {
   anchorId: string; label: string; children: ReactNode; list?: boolean; dirty?: boolean;
   focusKey?: string; cancel: () => void;
 }) {
-  const anchor = document.getElementById(anchorId);
+  // Restoring an in-progress edit can mount the button and its popup in the
+  // same commit. Resolve the button after React has inserted it into the DOM.
+  const [anchor, setAnchor] = useState<HTMLElement | null>(null);
+  useLayoutEffect(() => { setAnchor(document.getElementById(anchorId)); }, [anchorId]);
   const host = anchor?.closest("dialog, .rule-editor");
   const panel = useRef<HTMLDivElement>(null);
   const onOutside = useRef({ dirty, cancel });
@@ -24,19 +37,27 @@ export function AnchoredEditor({ anchorId, label, children, list = false, dirty 
     const element = panel.current;
     if (!element || !anchor) return;
     const viewport = window.visualViewport;
+    const settings = !!element.querySelector(".editor-routine-form");
+    const detailPanel = !!element.querySelector(".editor-settings-panel");
     function place() {
       if (!element || !anchor) return;
       const rect = anchor.getBoundingClientRect();
       const left = viewport?.offsetLeft ?? 0, top = viewport?.offsetTop ?? 0;
-      const width = viewport?.width ?? document.documentElement.clientWidth;
+      // A stable scrollbar gutter can be included in clientWidth even when
+      // the root content box is narrower than the visual viewport.
+      const width = Math.min(viewport?.width ?? window.innerWidth, document.documentElement.getBoundingClientRect().width);
       const height = viewport?.height ?? window.innerHeight;
       const gutter = 8, gap = 5;
       const below = Math.max(0, top + height - gutter - rect.bottom - gap);
       const above = Math.max(0, rect.top - gap - top - gutter);
-      const flip = below < Math.min(above, list ? 264 : 330);
-      const panelWidth = Math.min(Math.max(rect.width, list ? 220 : 294), width - 2 * gutter);
+      const flip = below < Math.min(above, list ? 264 : settings ? 510 : 330);
+      const panelWidth = Math.min(Math.max(rect.width, list ? 220 : settings ? 360 : 294), width - 2 * gutter);
       element.style.width = panelWidth + "px";
-      element.style.maxHeight = Math.min(list ? 300 : 430, height - 2 * gutter, Math.max(112, flip ? above : below)) + "px";
+      // Let a full settings form overlap its row when neither side fits. The
+      // viewport clamp below keeps the footer visible without an inner scroll.
+      const available = settings && !list ? height - 2 * gutter : Math.max(112, flip ? above : below);
+      const limit = list ? 300 : detailPanel ? 720 : settings ? 560 : 430;
+      element.style.maxHeight = Math.min(limit, height - 2 * gutter, available) + "px";
       const x = Math.max(left + gutter, Math.min(rect.left, left + width - gutter - panelWidth));
       const y = Math.max(top + gutter, Math.min(flip ? rect.top - gap - element.offsetHeight : rect.bottom + gap,
         top + height - gutter - element.offsetHeight));
@@ -44,7 +65,19 @@ export function AnchoredEditor({ anchorId, label, children, list = false, dirty 
       element.style.top = y + "px";
     }
     place();
-    const observer = new ResizeObserver(place);
+    const embedded = !!anchor.closest(".rule-editor--embedded");
+    let lastHeight = 0;
+    const observer = new ResizeObserver(() => {
+      place();
+      // The iframe may be as tall as the entire Rule, even if only a few
+      // rows are visible in the chat. Reveal the active form when it grows.
+      // Ordinary scrolling and late replies after focus moved stay untouched.
+      const height = element.offsetHeight;
+      if (embedded && height > lastHeight && element.contains(document.activeElement)) {
+        element.scrollIntoView({ block: "nearest", inline: "nearest" });
+      }
+      lastHeight = height;
+    });
     observer.observe(anchor);
     observer.observe(element);
     window.addEventListener("resize", place);
@@ -67,8 +100,7 @@ export function AnchoredEditor({ anchorId, label, children, list = false, dirty 
     anchor.setAttribute("aria-haspopup", list ? "listbox" : "dialog");
     // A response arriving after the user has moved focus must not take it back.
     const focused = document.activeElement;
-    if (focused === document.body || focused === anchor || element.contains(focused) ||
-      (focused instanceof HTMLElement && !!anchor.dataset.editOwner && focused.dataset.editDetails === anchor.dataset.editOwner)) {
+    if (focused === document.body || focused === anchor || element.contains(focused)) {
       const target = element.querySelector<HTMLElement>("[data-initial-focus]:not(:disabled)") ?? element;
       target.focus({ preventScroll: true });
       if (target instanceof HTMLInputElement && target.type !== "checkbox") target.select();
@@ -85,9 +117,8 @@ export function AnchoredEditor({ anchorId, label, children, list = false, dirty 
       const target = event.target;
       if (!(target instanceof Element) || panel.current?.contains(target) || anchor?.contains(target)) return;
       // A same-row detail/field transition belongs to the existing command session.
-      const owner = target.closest<HTMLElement>("[data-edit-owner], [data-edit-details]");
-      if (anchor?.dataset.editOwner && (owner?.dataset.editOwner === anchor.dataset.editOwner ||
-        owner?.dataset.editDetails === anchor.dataset.editOwner)) return;
+      const owner = target.closest<HTMLElement>("[data-edit-owner]");
+      if (anchor?.dataset.editOwner && owner?.dataset.editOwner === anchor.dataset.editOwner) return;
       if (!onOutside.current.dirty) onOutside.current.cancel();
     }
     document.addEventListener("pointerdown", outside);

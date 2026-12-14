@@ -1,0 +1,32 @@
+.rule-editor .comparison-form {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.rule-editor .comparison-value {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--editor-space-2);
+}
+
+.rule-editor .comparison-value > select {
+  flex: 0 0 82px;
+  padding-inline: var(--editor-space-2);
+}
+
+.rule-editor .comparison-form .comparison-summary {
+  color: var(--editor-accent-deep);
+  background: var(--editor-accent-faint);
+  border-radius: var(--editor-radius-sm);
+  padding: var(--editor-space-2) var(--editor-space-3);
+  font-weight: 650;
+}
+
+@media (max-width: 295px) {
+  .rule-editor .comparison-value {
+    flex-wrap: wrap;
+  }
+  .rule-editor .comparison-value > .editor-edit-field,
+  .rule-editor .comparison-value > select {
+    flex-basis: 100%;
+  }
+}

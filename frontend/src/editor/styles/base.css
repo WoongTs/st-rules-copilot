@@ -1,17 +1,3 @@
-/* Bundled Pretendard v1.3.9: do not rely on OS installation or a runtime CDN. */
-@font-face {
-  font-family: "Editor Pretendard";
-  src: url("../assets/PretendardVariable.woff2") format("woff2");
-  font-weight: 45 920;
-  font-style: normal;
-  font-display: swap;
-}
-
-/* Opening details must not change the page width and rewrap controls above them. */
-html:has(.rule-editor) {
-  scrollbar-gutter: stable;
-}
-
 /* base: one responsibility; shared values live in tokens.css. */
 
 .rule-editor {

@@ -11,13 +11,14 @@ import type {
   RuleSummary
 } from "../types";
 import type { RuleJson } from "./draft-model";
-import type { CapabilityContext } from "../../../worker/src/capability-context";
-import type { ContextTarget } from "./command-context";
+import type { ReadContext } from "./command-context";
+import type { ReadModes } from "./location-mode";
 
 export type ListedRule = RuleSummary & { status?: string; iconTarget?: { deviceId: string; componentId: string } };
 
 export interface RuleReader {
-  context: (target: ContextTarget, statusOnly: boolean, signal: AbortSignal) => Promise<CapabilityContext>;
+  context: ReadContext;
+  modes?: ReadModes;
   locations: () => Promise<LocationSummary[]>;
   devices: (locationId: string) => Promise<DeviceSummary[]>;
   rules: (locationId: string) => Promise<ListedRule[]>;
@@ -25,6 +26,16 @@ export interface RuleReader {
 }
 
 export const smartThingsReader: RuleReader = {
+  async modes(locationId, signal) {
+    const response = await fetch("/api/editor/modes?" + new URLSearchParams({ locationId }),
+      { credentials: "same-origin", cache: "no-store", signal });
+    const body = await response.json();
+    if (!response.ok || isApiErrorBody(body)) throw new ApiError(response.status, isApiErrorBody(body) ? body : null);
+    if (!body.ok || body.locationId !== locationId || !Array.isArray(body.modes) ||
+        !body.modes.every((mode: unknown) => isObject(mode) && typeof mode.id === "string" && mode.id.trim() &&
+          typeof mode.name === "string" && mode.name.trim())) throw new Error("장소 모드 목록을 확인할 수 없습니다.");
+    return body.modes;
+  },
   async context(target, statusOnly, signal) {
     const query = new URLSearchParams({ locationId: target.locationId, deviceId: target.deviceId,
       capabilityId: target.capabilityId, componentId: target.componentId, statusOnly: String(statusOnly), purpose:target.purpose ?? "command" });
@@ -61,7 +72,7 @@ export const smartThingsReader: RuleReader = {
     }
     if (!isObject(body) || body.ok !== true || !isObject(body.rule)
       || body.rule.id !== ruleId || body.rule.locationId !== locationId) {
-      throw new Error("요청한 위치와 Rule에 맞는 상세 정보를 받지 못했습니다.");
+      throw new Error("요청한 장소와 Rule에 맞는 상세 정보를 받지 못했습니다.");
     }
     return body.rule as RuleJson;
   }

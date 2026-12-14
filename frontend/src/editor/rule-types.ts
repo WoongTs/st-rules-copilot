@@ -21,20 +21,22 @@ export interface RecognitionIssue {
 }
 
 export interface RuleCondition {
+  modeName?: string;
   kind: "comparison" | "group" | "unknown";
   title: string;
   path: RulePath;
   summary?: string;
   children?: RuleCondition[];
-  terms?: { text: string; detail?: string; trigger?: string; iconTargets?: {deviceId: string; componentId: string}[] }[];
+  terms?: { text: string; deviceName?: string; attributeName?: string; detail?: string; trigger?: string; iconTargets?: {deviceId: string; componentId: string}[] }[];
   operator?: string;
   qualifier?: string;
+  duration?: RuleDuration;
   literals?: ConditionLiteral[];
 }
 
 export interface ConditionLiteral {
   path: RulePath; term: number; deviceIds: string[]; component: string; capability: string;
-  attribute: string; subject: string; label: string;
+  attribute: string; subject: string; label: string; unit?: string;
 }
 
 export interface ExecuteInput { path: RulePath; label: string }
@@ -42,6 +44,7 @@ export type ArgumentPreview = { key?: string; value: string; raw?: boolean; choi
 export interface RuleCommandDisplay { path: RulePath; title: string; name: string; code: string; component?: string; argumentsPath?: RulePath; argumentCount?: number; displayArguments?: ArgumentPreview[] }
 
 export interface RuleCard {
+  modeName?: string;
   kind: "if" | "command" | "sleep" | "group" | "every" | "location" | "unknown";
   title: string;
   path: RulePath;

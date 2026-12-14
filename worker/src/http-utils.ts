@@ -110,7 +110,7 @@ export async function withRuleWriteRecovery<T extends RuleWriteResult>(
     result.response.status >= 200 && result.response.status < 300;
   const message = writeAccepted
     ? "변경 요청은 성공 응답을 받았지만 인증 오류로 결과를 확인하지 못했습니다. 다시 연결한 뒤 현재 규칙부터 조회하세요. 변경 요청을 자동으로 반복하지 마세요."
-    : "SmartThings 인증 오류로 변경 요청을 완료하지 못했습니다. 다시 연결한 뒤 현재 규칙을 조회하고 필요한 변경을 확인하세요. 변경 요청을 자동으로 반복하지 마세요.";
+    : "SmartThings 인증 오류가 발생했습니다. 다시 연결한 뒤 현재 규칙을 조회하고 필요한 변경을 확인하세요. 변경 요청을 자동으로 반복하지 마세요.";
   const recovery = await patRecoveryErrorBody(
     new AppError("SMARTTHINGS_AUTH_FAILED", 401, message),
     request,

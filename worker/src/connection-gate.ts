@@ -48,6 +48,46 @@ export class ConnectionGate extends DurableObject<Env> {
         expires_at INTEGER NOT NULL
       )
     `);
+    this.ctx.storage.sql.exec(`
+      CREATE TABLE IF NOT EXISTS beta_mcp_sessions (
+        digest TEXT PRIMARY KEY,
+        card INTEGER NOT NULL,
+        ready INTEGER NOT NULL DEFAULT 0,
+        expires_at INTEGER NOT NULL
+      )
+    `);
+  }
+
+  // Only negotiation state survives Worker requests. No credentials, prompts or drafts.
+  async createBetaSession(digest: string, card: boolean): Promise<boolean> {
+    if (this.readState()?.active !== 1) return false;
+    const sql = this.ctx.storage.sql;
+    const now = Date.now();
+    this.ctx.storage.transactionSync(() => {
+      sql.exec("DELETE FROM beta_mcp_sessions WHERE expires_at <= ?", now);
+      sql.exec("INSERT INTO beta_mcp_sessions (digest, card, expires_at) VALUES (?, ?, ?)",
+        digest, Number(card), now + 60 * 60 * 1000);
+      sql.exec(`DELETE FROM beta_mcp_sessions WHERE rowid IN (
+        SELECT rowid FROM beta_mcp_sessions ORDER BY rowid DESC LIMIT -1 OFFSET 24
+      )`);
+    });
+    await this.scheduleNextAlarm();
+    return true;
+  }
+
+  betaSession(digest: string, operation: "read" | "ready" | "close") {
+    const sql = this.ctx.storage.sql;
+    const row = sql.exec<{ card: number; ready: number }>(
+      "SELECT card, ready FROM beta_mcp_sessions WHERE digest = ? AND expires_at > ?", digest, Date.now()
+    ).toArray()[0];
+    if (!row) return null;
+    if (operation === "ready" && !row.ready) {
+      sql.exec("UPDATE beta_mcp_sessions SET ready = 1 WHERE digest = ?", digest);
+    } else if (operation === "close") {
+      // An earlier alarm is harmless and will recalculate the next expiry.
+      sql.exec("DELETE FROM beta_mcp_sessions WHERE digest = ?", digest);
+    }
+    return { card: !!row.card, ready: !!row.ready };
   }
 
   async savePat(envelope: StoredPatEnvelope): Promise<boolean> {
@@ -134,6 +174,7 @@ export class ConnectionGate extends DurableObject<Env> {
       );
       this.ctx.storage.sql.exec("DELETE FROM reconnect_nonces");
       this.ctx.storage.sql.exec("DELETE FROM oauth_consent_nonces");
+      this.ctx.storage.sql.exec("DELETE FROM beta_mcp_sessions");
     });
     await this.ctx.storage.deleteAlarm();
   }
@@ -312,6 +353,7 @@ export class ConnectionGate extends DurableObject<Env> {
         "DELETE FROM oauth_consent_nonces WHERE expires_at <= ?",
         now
       );
+      this.ctx.storage.sql.exec("DELETE FROM beta_mcp_sessions WHERE expires_at <= ?", now);
     });
     await this.scheduleNextAlarm();
   }
@@ -349,10 +391,14 @@ export class ConnectionGate extends DurableObject<Env> {
     const consentExpiry = this.ctx.storage.sql.exec<NextExpiryRow>(
       "SELECT MIN(expires_at) AS next_expiry FROM oauth_consent_nonces"
     ).one().next_expiry;
+    const betaExpiry = this.ctx.storage.sql.exec<NextExpiryRow>(
+      "SELECT MIN(expires_at) AS next_expiry FROM beta_mcp_sessions"
+    ).one().next_expiry;
     const candidates = [
       current?.active === 1 ? current.pat_expires_at : null,
       nonceExpiry,
-      consentExpiry
+      consentExpiry,
+      betaExpiry
     ].filter((value): value is number => typeof value === "number" && value > 0);
 
     if (candidates.length === 0) {

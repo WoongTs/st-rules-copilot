@@ -150,16 +150,20 @@ export function resolveIconUrl(iconKey: string): string | undefined {
   return key ? `https://client.smartthings.com/icons/${key}` : undefined;
 }
 
-export function resolveDeviceIcon(device: DeviceSummary | undefined, componentId = "main"): string | undefined {
+export function resolveDeviceIcon(device: DeviceSummary | undefined, componentId = "main",
+  accepts: (key: string) => boolean = () => true): string | undefined {
   const component = device?.components?.find(c => c.componentId === componentId);
   const main = device?.components?.find(c => c.componentId === "main");
   for (const candidate of component === main ? [component] : [component, main]) {
     if (!candidate) continue;
     const key = normalizeIconKey(candidate.iconKey);
-    if (key) return key;
+    if (key && accepts(key)) return key;
     // Generic subcomponent categories describe no distinct device appearance.
     if (candidate !== main && (candidate.category === "Other" || candidate.category === "Others")) continue;
-    if (candidate.category) return Object.hasOwn(CATEGORY_ICON_KEYS, candidate.category) ? CATEGORY_ICON_KEYS[candidate.category] : undefined;
+    if (candidate.category) {
+      const mapped = Object.hasOwn(CATEGORY_ICON_KEYS, candidate.category) ? CATEGORY_ICON_KEYS[candidate.category] : undefined;
+      return mapped && accepts(mapped) ? mapped : undefined;
+    }
   }
 }
 
@@ -167,9 +171,4 @@ export function resolveTargetsIcon(devices: ReadonlyMap<string, DeviceSummary>, 
   if (!targets.length) return;
   const keys = targets.map(t => resolveDeviceIcon(devices.get(t.deviceId), t.componentId));
   return keys[0] && keys.every(key => key === keys[0]) ? keys[0] : undefined;
-}
-
-export function commandIconTargets(devices: unknown, componentId = "main"): DeviceIconTarget[] {
-  return Array.isArray(devices) ? devices.filter((id): id is string => typeof id === "string" && !!id)
-    .map(deviceId => ({ deviceId, componentId })) : [];
 }

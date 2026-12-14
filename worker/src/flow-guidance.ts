@@ -1,3 +1,4 @@
+import { ruleReferenceIndex } from "./rule-references";
 import type {
   ElicitationHint,
   LocationSummary,
@@ -8,6 +9,7 @@ import {
   guidanceInstructions,
   toolNames as canonicalToolNames
 } from "./ai-instructions";
+import type { RuleAdvice } from "./rule-json-reference-check";
 
 export interface FlowToolNames {
   listLocations: string;
@@ -110,7 +112,7 @@ export function locationResultParts(
   if (locations.length === 1) {
     const [location] = locations;
     return {
-      text: `${location.name} 위치를 찾았습니다. 이 위치의 기기 목록을 조회하세요.`,
+      text: `${location.name} 위치를 찾았습니다. 새 룰에는 기기 목록을, 수정에는 기존 룰을 확인하세요.`,
       guidance: {
         instructions: [...guidanceInstructions.oneLocation],
         next: {
@@ -137,16 +139,16 @@ export function locationResultParts(
   };
 }
 
-export function deviceListResultParts(toolNames: FlowToolNames): ToolResultParts {
+export function deviceListResultParts(includeIndex: boolean): ToolResultParts {
   return {
     text:
-      "기기 목록을 찾았습니다. Rule JSON을 작성하기 전에 대상 device/component/capability와 trigger/action을 사용자에게 확인하세요.",
+      "대상과 동작이 분명하면 초안을 작성하고, 모호한 부분만 사용자에게 확인하세요.",
     guidance: {
-      instructions: [...guidanceInstructions.deviceList],
+      instructions: [...guidanceInstructions.deviceList, ...(includeIndex ? ruleReferenceIndex : [])],
       next: {
         step: "confirm_rule_targets",
         reason:
-          "The user must confirm the selected device, component, capability, and trigger/action; then the model must search and fetch a Rule reference before drafting Rule JSON."
+          "Use clear targets directly. Ask only if ambiguous."
       }
     }
   };
@@ -175,18 +177,18 @@ export function deviceListContinuationResultParts(
   };
 }
 
-export function capabilityContextResultParts(toolNames: FlowToolNames): ToolResultParts {
+export function capabilityContextResultParts(hasWarnings: boolean): ToolResultParts {
+  if (hasWarnings) {
+    return {
+      text: "Capability context에 확인하지 못한 항목이 있습니다. 조회한 정보와 경고를 구분해 확인하세요.",
+      guidance: { instructions: [...guidanceInstructions.capabilityContext] }
+    };
+  }
   return {
     text:
-      "Capability context를 조회했습니다. 반환된 schema/status와 요청 시 presentation을 읽고 Rule JSON 값을 결정하세요.",
+      "Capability context를 조회했습니다. 확인된 정보로 룰에 사용할 값을 검토하세요.",
     guidance: {
-      instructions: [...guidanceInstructions.capabilityContext],
-      next: {
-        step: "search_rule_references",
-        tool: toolNames.searchRuleReferences,
-        reason:
-          "Capability context was inspected; use Rule examples before drafting Rule JSON."
-      }
+      instructions: [...guidanceInstructions.capabilityContext]
     }
   };
 }
@@ -209,10 +211,22 @@ export function ruleDetailResultParts(ruleName: string): ToolResultParts {
   };
 }
 
-export function ruleReferenceSearchResultParts(): ToolResultParts {
+export function ruleReferenceSearchResultParts(count: number): ToolResultParts {
+  if (count === 0) {
+    return {
+      text: "일치하는 룰 예시가 없습니다. 확인한 기기 정보와 문법으로 초안을 작성할 수 있는지 검토하세요.",
+      guidance: {
+        instructions: [...guidanceInstructions.referenceSearchEmpty],
+        next: {
+          step: "draft_rule_json",
+          reason: "Use confirmed context if sufficient. There is no example to fetch."
+        }
+      }
+    };
+  }
   return {
     text:
-      "Rule 예시 참조를 찾았습니다. 확인된 위치와 기기 정보를 사용해 Rule JSON 초안을 작성하세요.",
+      `룰 예시 ${count}개를 찾았습니다. 사용할 예시의 상세 내용과 작성 지침을 먼저 확인하세요.`,
     guidance: {
       instructions: [...guidanceInstructions.referenceSearch],
       next: {
@@ -238,33 +252,71 @@ export function ruleReferenceDetailResultParts(): ToolResultParts {
   };
 }
 
+const adviceText: Record<Exclude<RuleAdvice["code"], "MISSING_OPERAND">, string> = {
+  CHECK_TOGGLE_TARGET: "토글 대상의 기기와 기능을 확인하세요.",
+  CHECK_DATETIME_LOCATION: "일시 조건의 장소가 룰의 장소와 다릅니다.",
+  INVALID_TRIGGER: "조건의 시작 방식(trigger)이 Auto, Always, Never 중 하나인지 확인하세요.",
+  MISPLACED_BRANCH: "실행 목록이 조건 밖에 있습니다.",
+  EXPECTED_ACTION_ARRAY: "분기 안의 동작이 배열인지 확인하세요.",
+  INVALID_LITERAL_TYPE: "값의 자료형을 확인하세요.",
+  INVALID_INTERVAL_UNIT: "시간 단위의 표기를 확인하세요."
+};
+
+function reviewHints(advice: RuleAdvice[]): string[] {
+  // Only known grammar keys are safe to quote. Map keys can be arbitrary
+  // user data, so point to the enclosing operand in the public message.
+  const lines = advice.map(item => {
+    const path = item.path.replace(/\.map(?:\.|\[).*/su, ".map").slice(0, 200);
+    if (item.code === "MISPLACED_BRANCH" && item.suggestedPath && item.suggestedPath.length <= 200) {
+      return `확인 권고 · MISPLACED_BRANCH · ${adviceText[item.code]} (${path} → ${item.suggestedPath})`;
+    }
+    if (item.code === "MISSING_OPERAND") {
+      const index = /\.(?:and|or)\[(\d+)\]\.[^.]+\.(?:left|right)$/u.exec(path)?.[1];
+      const where = index === undefined ? "" : `${Number(index) + 1}번째 조건에서 `;
+      const side = item.path.endsWith(".left") ? "왼쪽" : "오른쪽";
+      return `확인 권고 · ${where}비교할 ${side} 값이 빠졌습니다. (${path})`;
+    }
+    return `확인 권고 · ${adviceText[item.code]} (${path})`;
+  });
+  return [...new Set(lines)].slice(0, 5);
+}
+
 export function referenceCheckResultParts(
   referencesOk: boolean,
-  toolNames: FlowToolNames
+  toolNames: FlowToolNames,
+  advice: RuleAdvice[] = [],
+  purpose: "review" | "diagnostic" = "review"
 ): ToolResultParts {
+  const hints = reviewHints(advice);
+  if (purpose === "diagnostic") {
+    return {
+      text: [referencesOk ? "참조 오류가 없습니다." : "참조 오류를 확인해 주세요.", ...hints].join("\n"),
+      guidance: { instructions: [...hints, ...(referencesOk ? [] : guidanceInstructions.referenceCheckFailed)] }
+    };
+  }
   if (referencesOk) {
     return {
-      text:
-        "Rule JSON의 location/device/component/capability 참조 1차 점검을 통과했습니다. 아직 SmartThings Rule은 생성되지 않았습니다.",
+      text: [...hints, "장소·기기·컴포넌트·기능 참조 검사 통과. 저장·실행은 확인하지 않았습니다."].join("\n"),
       guidance: {
-        instructions: [...guidanceInstructions.referenceCheckPassed],
+        instructions: hints,
         next: {
           step: "show_checked_draft",
-          reason: "The drafted JSON passed the local reference integrity check."
+          reason: hints.length
+            ? "Reference check passed with separate hints for review before display."
+            : "Reference check passed for this draft only."
         }
       }
     };
   }
 
   return {
-    text:
-      "Rule JSON에서 현재 SmartThings 연결 정보와 맞지 않는 참조 오류를 찾았습니다.",
+    text: ["Rule JSON에서 확인하지 못한 참조가 있습니다. 오류 위치와 사유를 확인하세요.", ...hints].join("\n"),
     guidance: {
-      instructions: [...guidanceInstructions.referenceCheckFailed],
+      instructions: [...guidanceInstructions.referenceCheckFailed, ...hints],
       next: {
         step: "draft_rule_json",
         tool: toolNames.checkRuleJsonReferences,
-        reason: "The drafted JSON must be corrected and checked again."
+        reason: "Verify the affected references and inventory before rechecking the full draft."
       }
     }
   };
@@ -281,7 +333,7 @@ export function createRuleExecutionResultParts(
 
   if (executionStatus === "create_not_confirmed") {
     return {
-      text: "Rule 생성 요청은 처리됐지만 같은 PAT 재조회로 결과를 확인하지 못했습니다. 성공이라고 단정하지 마세요."
+      text: "Rule 생성 결과가 미확정입니다. 재전송하지 말고 현재 목록과 해당 룰의 내용을 확인하세요."
     };
   }
 
@@ -308,7 +360,7 @@ export function updateRuleExecutionResultParts(
 
   if (executionStatus === "update_not_confirmed") {
     return {
-      text: "Rule 수정 요청은 처리됐지만 같은 PAT 재조회로 최종 내용을 확인하지 못했습니다. 성공이라고 단정하지 마세요."
+      text: "Rule 수정 결과가 미확정입니다. 재전송하지 말고 해당 룰의 현재 내용을 확인하세요."
     };
   }
 

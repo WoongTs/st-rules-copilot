@@ -1,4 +1,5 @@
 import { AppError, mapSmartThingsStatus } from "./errors";
+import { returnedRuleId, ruleRecord } from "./rule-readback";
 import { componentAppearance, firstRuleIconTarget } from "./device-appearance";
 import type {
   DeviceSummary,
@@ -16,6 +17,7 @@ interface SmartThingsList<T> {
   locations?: T[];
   devices?: T[];
   rooms?: T[];
+  modes?: T[];
   rules?: T[];
   _links?: {
     next?: {
@@ -25,6 +27,12 @@ interface SmartThingsList<T> {
 }
 
 type UnknownRecord = Record<string, unknown>;
+type ListKey = "locations" | "devices" | "rooms" | "modes" | "rules";
+
+// Request-scoped completeness check, never serialized into summaries.
+interface ListRead {
+  complete: boolean;
+}
 
 const MAX_PAGE_COUNT = 100;
 const MAX_ITEM_COUNT = 10_000;
@@ -46,20 +54,29 @@ export class SmartThingsClient {
     this.apiBaseUrl = configuredApiBaseUrl(env.SMARTTHINGS_API_BASE);
   }
 
-  async listLocations(): Promise<LocationSummary[]> {
-    const locations = await this.requestPagedItems("/locations", "locations");
+  async listLocations(read?: ListRead): Promise<LocationSummary[]> {
+    const locations = await this.requestPagedItems("/locations", "locations", read);
+    if (read && locations.some(item => !optionalString(item.locationId ?? item.id))) read.complete = false;
     return locations.map((location) => ({
       locationId: stringValue(location.locationId ?? location.id),
       name: stringValue(location.name ?? location.label ?? "이름 없는 위치")
     }));
   }
 
-  async listDevices(locationId?: string, includeAppearance = false): Promise<DeviceSummary[]> {
+  async listDevices(locationId?: string, includeAppearance = false, read?: ListRead): Promise<DeviceSummary[]> {
     const query = locationId ? `?locationId=${encodeURIComponent(locationId)}` : "";
-    const rawDevices = await this.requestPagedItems(`/devices${query}`, "devices");
+    const rawDevices = await this.requestPagedItems(`/devices${query}`, "devices", read);
 
     const devices = rawDevices.map((device) => {
       const components = extractComponents(device, includeAppearance);
+      if (read && (!optionalString(device.deviceId ?? device.id) ||
+          !Array.isArray(device.components) || !components.length ||
+          device.components.length !== components.length ||
+          device.components.some((part, index) =>
+            !isRecord(part) || !optionalString(part.id ?? part.componentId) ||
+            !Array.isArray(part.capabilities) || part.capabilities.length !== components[index].capabilities.length))) {
+        read.complete = false;
+      }
       return {
         deviceId: stringValue(device.deviceId ?? device.id),
         label: stringValue(device.label ?? device.name ?? "이름 없는 기기"),
@@ -90,6 +107,25 @@ export class SmartThingsClient {
       .filter((room) => room.roomId);
   }
 
+  async listLocationModes(locationId: string): Promise<{ id: string; name: string }[]> {
+    if (!/^[\w-]{1,200}$/u.test(locationId)) throw new AppError("INVALID_REQUEST", 400, "장소를 확인하세요.");
+    const read = { complete: true };
+    const modes = await this.requestPagedItems(`/locations/${locationId}/modes`, "modes", read);
+    if (!read.complete) throw upstreamBoundaryError("장소 모드 목록을 모두 확인하지 못했습니다.");
+    const names = new Map<string, string>();
+    for (const mode of modes) {
+      const id = isRecord(mode) && optionalString(mode.id);
+      if (!id || !/^[\w-]{1,200}$/u.test(id) || (mode.locationId !== undefined && mode.locationId !== locationId)) {
+        throw upstreamBoundaryError("장소 모드 정보를 확인할 수 없습니다.");
+      }
+      // label is user-editable, while name may still be the original creation name.
+      const name = optionalString(mode.label)?.trim() || optionalString(mode.name)?.trim() || id;
+      if (names.has(id) && names.get(id) !== name) throw upstreamBoundaryError("장소 모드 정보가 일치하지 않습니다.");
+      names.set(id, name);
+    }
+    return Array.from(names, ([id, name]) => ({ id, name }));
+  }
+
   async listRules(locationId: string, includeIconTarget = false): Promise<RuleSummary[]> {
     const rules = await this.requestPagedItems(
       `/rules?locationId=${encodeURIComponent(locationId)}`,
@@ -115,13 +151,14 @@ export class SmartThingsClient {
     if (response.status < 200 || response.status >= 300) {
       throw mapSmartThingsStatus(response.status);
     }
-    const body = response.body;
-    const bodyRecord = isRecord(body) ? body : {};
-    const rule = isRecord(bodyRecord.rule) ? bodyRecord.rule : bodyRecord;
+    if (returnedRuleId(response.body, locationId) !== ruleId) {
+      throw new AppError("SMARTTHINGS_API_ERROR", 502, "조회한 Rule의 ID 또는 장소가 요청한 대상과 일치하지 않습니다.");
+    }
+    const rule = ruleRecord(response.body);
 
     return {
       ...rule,
-      id: stringValue(rule.id ?? rule.ruleId) || ruleId,
+      id: ruleId,
       name: stringValue(rule.name ?? rule.label ?? "이름 없는 Rule"),
       locationId,
       ownerType: optionalString(rule.ownerType),
@@ -133,23 +170,10 @@ export class SmartThingsClient {
     locationId: string,
     ruleJson: SmartThingsRuleJson
   ): Promise<SmartThingsRawResponse> {
-    const response = await this.requestRaw(
-      `/rules?locationId=${encodeURIComponent(locationId)}`,
-      {
-        method: "POST",
-        body: ruleJson
-      }
-    );
-
-    if (response.status >= 200 && response.status < 300) {
-      return response;
-    }
-
-    if (response.status === 400 || response.status === 422) {
-      return response;
-    }
-
-    throw mapSmartThingsStatus(response.status);
+    return this.requestRaw(`/rules?locationId=${encodeURIComponent(locationId)}`, {
+      method: "POST",
+      body: ruleJson
+    });
   }
 
   async deleteRule(locationId: string, ruleId: string): Promise<SmartThingsRawResponse> {
@@ -180,14 +204,6 @@ export class SmartThingsClient {
     ruleId: string,
     ruleJson: SmartThingsRuleJson
   ): Promise<SmartThingsRawResponse> {
-    const response = await this.updateRuleRaw(locationId, ruleId, ruleJson);
-
-    if (response.status >= 200 && response.status < 300) return response;
-    if (response.status === 400 || response.status === 422) return response;
-    throw mapSmartThingsStatus(response.status);
-  }
-
-  async updateRuleRaw(locationId: string, ruleId: string, ruleJson: SmartThingsRuleJson): Promise<SmartThingsRawResponse> {
     return this.requestRaw(
       `/rules/${encodeURIComponent(ruleId)}?locationId=${encodeURIComponent(locationId)}`,
       {
@@ -195,7 +211,6 @@ export class SmartThingsClient {
         body: ruleJson
       }
     );
-
   }
 
   async getCapabilityDefinition(
@@ -226,8 +241,8 @@ export class SmartThingsClient {
     );
   }
 
-  private async request<T>(path: string): Promise<T> {
-    const response = await this.requestRaw(path);
+  private async request<T>(path: string, redirect?: "manual"): Promise<T> {
+    const response = await this.requestRaw(path, { redirect });
     if (response.status < 200 || response.status >= 300) {
       throw mapSmartThingsStatus(response.status);
     }
@@ -237,7 +252,7 @@ export class SmartThingsClient {
 
   private async requestRaw(
     path: string,
-    init: { method?: "GET" | "POST" | "PUT" | "DELETE"; body?: unknown } = {}
+    init: { method?: "GET" | "POST" | "PUT" | "DELETE"; body?: unknown; redirect?: "manual" } = {}
   ): Promise<SmartThingsRawResponse> {
     const url = this.resolveApiUrl(path);
     const headers: Record<string, string> = {
@@ -252,6 +267,7 @@ export class SmartThingsClient {
     const response = await fetch(url.toString(), {
       method: init.method ?? "GET",
       headers,
+      ...(init.redirect ? { redirect: init.redirect } : {}),
       ...(hasBody ? { body: JSON.stringify(init.body) } : {})
     });
 
@@ -275,7 +291,8 @@ export class SmartThingsClient {
 
   private async requestPagedItems(
     path: string,
-    collectionKey: "locations" | "devices" | "rooms" | "rules"
+    collectionKey: ListKey,
+    read?: ListRead
   ): Promise<UnknownRecord[]> {
     const items: UnknownRecord[] = [];
     const visited = new Set<string>();
@@ -285,6 +302,7 @@ export class SmartThingsClient {
     while (nextPath) {
       const nextUrl = this.resolvePageApiUrl(nextPath, expectedPathname).toString();
       if (visited.has(nextUrl)) {
+        if (read) read.complete = false;
         break;
       }
       if (visited.size >= MAX_PAGE_COUNT) {
@@ -293,14 +311,21 @@ export class SmartThingsClient {
 
       visited.add(nextUrl);
       const body = await this.request<SmartThingsList<UnknownRecord> | UnknownRecord[]>(
-        nextUrl
+        nextUrl, collectionKey === "modes" ? "manual" : undefined
       );
+      if (collectionKey === "modes" && (!body || typeof body !== "object")) {
+        throw upstreamBoundaryError("장소 모드 목록을 확인할 수 없습니다.");
+      }
       const pageItems = toItems(body, collectionKey);
       if (items.length + pageItems.length > MAX_ITEM_COUNT) {
         throw upstreamBoundaryError("SmartThings 목록 크기가 허용 범위를 넘었습니다.");
       }
       items.push(...pageItems);
       nextPath = nextPageHref(body);
+      if (read && !Array.isArray(body) && (
+        (!Array.isArray(body.items) && !Array.isArray(body[collectionKey])) ||
+        (body._links?.next != null && !nextPath)
+      )) read.complete = false;
     }
 
     return items;
@@ -410,7 +435,7 @@ export class SmartThingsClient {
 
 function toItems<T extends UnknownRecord>(
   body: SmartThingsList<T> | T[],
-  collectionKey: "locations" | "devices" | "rooms" | "rules"
+  collectionKey: ListKey
 ): T[] {
   if (Array.isArray(body)) {
     return body;

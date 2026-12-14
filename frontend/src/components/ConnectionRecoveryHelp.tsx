@@ -16,7 +16,7 @@ export default function ConnectionRecoveryHelp({ open = false }: ConnectionRecov
           <section>
             <h3>ChatGPT</h3>
             <ol>
-              <li>설정의 Plugins(또는 Apps)에서 기존 ST Rules Copilot을 엽니다.</li>
+              <li>플러그인 → 관리에서 등록한 Rules Copilot을 엽니다.</li>
               <li>Reconnect가 있으면 선택합니다. 없다면 연결된 계정의 Disconnect 후 Connect를 선택합니다.</li>
               <li>열린 Copilot 화면에서 접근을 승인한 뒤 대화로 돌아갑니다.</li>
             </ol>
@@ -24,7 +24,7 @@ export default function ConnectionRecoveryHelp({ open = false }: ConnectionRecov
           <section>
             <h3>Claude</h3>
             <ol>
-              <li>Customize → Connectors에서 기존 ST Rules Copilot을 엽니다.</li>
+              <li>플러그인 → 내 플러그인에서 등록한 Rules Copilot을 엽니다.</li>
               <li>Disconnect로 연결을 해제한 뒤 같은 커넥터의 Connect를 선택합니다.</li>
               <li>열린 Copilot 화면에서 접근을 승인한 뒤 대화로 돌아갑니다.</li>
             </ol>

@@ -1,6 +1,7 @@
-import { DURATION_UNIT_LABELS, type JsonValue, type RuleJson, type RulePath, type RuleCard, type RuleDifference } from "./rule-types.ts";
+import { DURATION_UNIT_LABELS, type JsonValue, type RuleJson, type RulePath, type RuleCard, type RuleCondition, type RuleDuration, type RuleDifference } from "./rule-types.ts";
 import { projectRule } from "./rule-projection.ts";
-import { decodeOperand } from "./command-input.ts";
+import { decodeOperand } from "./operand.ts";
+import { checkedTargetsMatch, type TargetChoice } from "./command-targets.ts";
 export * from "./rule-types.ts";
 export { projectRule } from "./rule-projection.ts";
 type EditField = "name" | "integer" | "decimal" | "unit" | "executeArguments";
@@ -40,14 +41,24 @@ function samePath(first: RulePath, second: RulePath): boolean {
   return first.length === second.length && second.every((segment, index) => first[index] === segment);
 }
 
+function durationField(duration: RuleDuration | undefined, path: RulePath): EditField | undefined {
+  if (!duration) return;
+  if (samePath(path, duration.valuePath)) return duration.integer ? "integer" : "decimal";
+  if (samePath(path, duration.unitPath)) return "unit";
+}
+
+function conditionDurationField(conditions: RuleCondition[], path: RulePath): EditField | undefined {
+  for (const condition of conditions) {
+    const field = durationField(condition.duration, path) ?? conditionDurationField(condition.children ?? [], path);
+    if (field) return field;
+  }
+}
+
 function editableCardField(cards: RuleCard[], path: RulePath): EditField | undefined {
   for (const card of cards) {
     if (card.executeInputs?.some(input => samePath(path, input.path))) return "executeArguments";
-    if (card.duration) {
-      if (samePath(path, card.duration.valuePath)) return card.duration.integer ? "integer" : "decimal";
-      if (samePath(path, card.duration.unitPath)) return "unit";
-    }
-    const nestedField = editableCardField(card.cards ?? [], path) ??
+    const nestedField = durationField(card.duration, path) ?? conditionDurationField(card.conditions ?? [], path) ??
+      editableCardField(card.cards ?? [], path) ??
       editableCardField(card.then ?? [], path) ?? editableCardField(card.else ?? [], path);
     if (nestedField) return nestedField;
   }
@@ -75,7 +86,8 @@ function replaceLeaf(value: JsonValue, path: RulePath, replacement: JsonValue, i
   throw new Error("편집할 필드를 찾을 수 없습니다.");
 }
 
-function replaceRuleLeaf(rule: RuleJson, path: RulePath, value: JsonValue): RuleJson {
+/** Internal immutable replacement. Callers must first verify the projected field and its input. */
+export function replaceRuleLeaf(rule: RuleJson, path: RulePath, value: JsonValue): RuleJson {
   return getRuleValue(rule, path) === value ? rule : replaceLeaf(rule, path, value) as RuleJson;
 }
 
@@ -87,10 +99,11 @@ export function editDraft(rule: RuleJson, path: RulePath, value: JsonValue): Rul
   }
   if (field === "unit" && !isUnit(value)) throw new Error("지원하는 시간 단위를 선택하세요.");
   if (field === "executeArguments" && (!Array.isArray(value) || JSON.stringify(value).length > 20000)) {
-    throw new Error("execute 인수를 20,000자 이하의 JSON 배열로 입력하세요.");
+    throw new Error("execute 설정값을 20,000자 이하의 JSON 배열로 입력하세요.");
   }
   if ((field === "integer" || field === "decimal") && !isDurationNumber(value, field === "integer")) {
-    throw new Error(field === "integer" ? "대기 시간에 0 이상의 안전한 정수를 입력하세요." : "대기 시간에 유한한 0 이상의 숫자를 입력하세요.");
+    const label = path.at(-4) === "remains" ? "유지 시간" : "대기 시간";
+    throw new Error(label + (field === "integer" ? "에 0 이상의 안전한 정수를 입력하세요." : "에 유한한 0 이상의 숫자를 입력하세요."));
   }
   return replaceRuleLeaf(rule, path, value);
 }
@@ -126,7 +139,7 @@ export function resetDraft(original: RuleJson): RuleJson {
 
 export interface CommandSource {
   path: RulePath; dataPath: RulePath; deviceIds: string[]; component: string;
-  capability: string; name: string; args: JsonValue[]; single: boolean;
+  capability: string; name: string; args: JsonValue[]; single: boolean; singleCommand: boolean;
 }
 
 function literalPaths(cards: RuleCard[]): RulePath[] {
@@ -136,9 +149,23 @@ function literalPaths(cards: RuleCard[]): RulePath[] {
 }
 const isConditionLiteral = (rule: RuleJson,path: RulePath) => literalPaths(projectRule(rule).cards).some(p => samePath(p,path));
 
+// Numeric limits have an order. Time windows, including those crossing
+// midnight, and nonliteral endpoints are not numeric limits.
+export function assertNumericRange(start: unknown, end: unknown) {
+  if (typeof start === "number" && typeof end === "number" && start > end)
+    throw new RangeError("시작값은 끝값보다 클 수 없습니다.");
+}
+
 export function replaceConditionLiteral(rule: RuleJson, openedDraft: RuleJson, path: RulePath, operand: RuleJson) {
   if (rule !== openedDraft) throw new Error("초안이 변경되었습니다. 조건 값 편집을 다시 여세요.");
-  if (!isConditionLiteral(rule,path) || decodeOperand(operand) === undefined) throw new Error("이 조건 값은 간편 편집할 수 없습니다.");
+  const value = decodeOperand(operand);
+  if (!isConditionLiteral(rule, path) || value === undefined) throw new Error("이 조건 값은 간편 편집할 수 없습니다.");
+  if (path.at(-2) === "between") {
+    const bound = path.at(-1);
+    const other = decodeOperand(getRuleValue(rule, [...path.slice(0, -1), bound === "start" ? "end" : "start"]));
+    if (bound === "start") assertNumericRange(value, other);
+    if (bound === "end") assertNumericRange(other, value);
+  }
   return replaceRuleLeaf(rule,path,operand);
 }
 
@@ -155,7 +182,8 @@ function commandSourceAt(rule: RuleJson, path: RulePath): CommandSource | undefi
     (cmd.component !== undefined && typeof cmd.component !== "string") ||
     (cmd.arguments !== undefined && (!Array.isArray(cmd.arguments) || cmd.arguments.some(v => decodeOperand(v) === undefined)))) return;
   return { path, dataPath, deviceIds: data.devices as string[], component: typeof cmd.component === "string" ? cmd.component : "main",
-    capability: cmd.capability, name: cmd.command, args: (cmd.arguments ?? []) as JsonValue[], single: data.devices.length === 1 && data.commands.length === 1 };
+    capability: cmd.capability, name: cmd.command, args: (cmd.arguments ?? []) as JsonValue[],
+    single: data.devices.length === 1 && data.commands.length === 1, singleCommand: data.commands.length === 1 };
 }
 
 function recognizedCommands(cards: RuleCard[]): RulePath[] {
@@ -178,16 +206,23 @@ export function commandSources(rule: RuleJson, cards: RuleCard[]) {
 
 export function replaceCommand(rule: RuleJson, openedDraft: RuleJson, path: RulePath, selection: {
   deviceIds: string[]; component: string; capability: string; command: string; args: RuleJson[];
+  checkedChoice?: TargetChoice;
 }): RuleJson {
   if (rule !== openedDraft) throw new Error("초안이 변경되었습니다. 편집을 다시 여세요.");
   const source = commandSource(rule, path);
   if (!source || !selection.component || !selection.capability || !selection.command ||
     !selection.deviceIds.length || selection.deviceIds.some(id => !id) ||
     (selection.capability === "execute" && selection.command === "execute") ||
-    selection.args.some(v => decodeOperand(v) === undefined)) throw new Error("이 명령은 간편 편집할 수 없습니다.");
+    selection.args.some(v => decodeOperand(v) === undefined)) throw new Error("이 동작은 간편 편집할 수 없습니다.");
   const sameTarget = JSON.stringify(selection.deviceIds) === JSON.stringify(source.deviceIds);
   const sameCommand = source.component === selection.component && source.capability === selection.capability && source.name === selection.command;
-  if ((!sameCommand || !sameTarget) && (!source.single || selection.deviceIds.length !== 1)) throw new Error("여러 대상이나 명령의 인수만 편집할 수 있습니다.");
+  if ((!sameCommand || !sameTarget) && !source.singleCommand) throw new Error("여러 동작이 묶여 있어 설정값만 바꿀 수 있습니다.");
+  if (source.deviceIds.length > 1 || selection.deviceIds.length > 1) {
+    if (!sameCommand) throw new Error("여러 기기를 함께 제어할 때는 동작을 바꿀 수 없습니다.");
+    if (!sameTarget && !checkedTargetsMatch(selection.checkedChoice, selection)) {
+      throw new Error("선택한 기기의 동작과 설정값을 다시 확인하세요.");
+    }
+  }
   if (sameCommand && sameTarget && JSON.stringify(selection.args) === JSON.stringify(source.args)) return rule;
   const data = getRuleValue(rule,source.dataPath) as RuleJson;
   const commands = (data.commands as RuleJson[]).slice();
@@ -198,7 +233,7 @@ export function replaceCommand(rule: RuleJson, openedDraft: RuleJson, path: Rule
   cmd.command = selection.command;
   if (cmd.arguments !== undefined || selection.args.length) cmd.arguments = selection.args;
   commands[index] = cmd;
-  return replaceRuleLeaf(rule,source.dataPath,{ ...data, devices: selection.deviceIds, commands });
+  return replaceRuleLeaf(rule,source.dataPath,{ ...data, devices: [...selection.deviceIds], commands });
 }
 
 function commandBoundaries(original: RuleJson, draft: RuleJson): RulePath[] {
@@ -206,8 +241,9 @@ function commandBoundaries(original: RuleJson, draft: RuleJson): RulePath[] {
   for (const path of recognizedCommands(projectRule(original).cards)) {
     const old = commandSourceAt(original,path), next = commandSourceAt(draft,path);
     if (!old || !next) continue;
-    const switched = old.single && next.single && (old.component !== next.component ||
-      old.name !== next.name || old.capability !== next.capability || old.deviceIds[0] !== next.deviceIds[0]);
+    const switched = old.singleCommand && next.singleCommand && (old.component !== next.component ||
+      getRuleValue(original, [...path, "component"]) !== getRuleValue(draft, [...path, "component"]) ||
+      old.name !== next.name || old.capability !== next.capability || JSON.stringify(old.deviceIds) !== JSON.stringify(next.deviceIds));
     paths.push(switched ? old.dataPath : [...path,"arguments"]);
   }
   return paths;

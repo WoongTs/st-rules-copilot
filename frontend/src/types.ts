@@ -14,6 +14,7 @@ export interface DeviceSummary {
   deviceId: string;
   label: string;
   roomName?: string;
+  temperatureUnit?: string;
   capabilities: string[];
   components?: Array<{
     componentId: string;

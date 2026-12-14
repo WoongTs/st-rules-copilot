@@ -81,40 +81,43 @@
   --decision-bg: var(--editor-panel-soft);
 }
 
-.rule-editor .flow-decision-name, .rule-editor .flow-group-title, .rule-editor .flow-clock {
+.rule-editor .flow-group-title, .rule-editor .flow-clock {
   display: inline-flex;
   align-items: center;
   gap: 6px;
 }
 
-.rule-editor .flow-decision-head {
-  display: grid;
+.rule-editor .flow-decision-heading {
+  display: flex;
+  flex-wrap: wrap;
   align-items: center;
+  gap: var(--editor-space-1) var(--editor-space-3);
+  margin-bottom: var(--editor-space-2);
+}
+
+.rule-editor .flow-routine-title {
+  padding-inline: var(--editor-space-1);
+  margin-bottom: var(--editor-space-2);
+  font-size: var(--editor-text-body);
+  line-height: 1.5;
+}
+
+.rule-editor .flow-decision-heading > .flow-routine-title {
+  margin: 0 auto 0 0;
+}
+
+.rule-editor .flow-decision-head {
   background: var(--editor-panel-soft);
   border: 1px solid var(--editor-line);
   border-radius: var(--editor-radius);
-  gap: var(--editor-space-2) var(--editor-space-3);
-  padding: var(--editor-space-2) var(--editor-space-4);
-  min-height: 76px;
-  grid-template-columns: auto auto minmax(0, 1fr) auto;
-}
-
-.rule-editor .flow-decision-head:has(.flow-layout-toggle) {
-  grid-template-columns: auto auto minmax(0, 1fr) auto auto;
-}
-
-.rule-editor .flow-decision-name {
-  white-space: nowrap;
-  padding: 0;
-  color: var(--editor-ink);
-  background: transparent;
-  border-radius: 0;
-  font-weight: 700;
-  font-size: var(--editor-text-body);
+  padding: var(--editor-space-2) var(--editor-space-3);
+  container-type: inline-size;
 }
 
 .rule-editor .flow-conditions li + li {
-  margin-top: 5px;
+  margin-top: var(--editor-space-2);
+  padding-top: var(--editor-space-2);
+  border-top: 1px solid var(--editor-line);
 }
 
 .rule-editor .flow-conditions .flow-conditions {
@@ -124,39 +127,147 @@
 }
 
 .rule-editor .flow-condition-label {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  gap: 7px;
+  position: relative;
+  isolation: isolate;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: var(--editor-space-1);
+  font-size: var(--editor-text-control);
+}
+.rule-editor .flow-condition-note,
+.rule-editor .flow-aggregation {
   font-size: var(--editor-text-helper);
   color: var(--editor-muted);
+  overflow-wrap: anywhere;
 }
-
-.rule-editor .flow-condition-label code, .rule-editor .flow-term small {
+.rule-editor .flow-condition-note {
+  display: flex;
+  gap: 0 var(--editor-space-1);
+  flex-wrap: wrap;
+  align-items: center;
+}
+.rule-editor .flow-condition-note button {
+  position: relative;
+  z-index: 1;
+}
+.rule-editor .flow-hold {
+  position: relative;
+  z-index: 1;
+  overflow-wrap: anywhere;
+}
+/* Make the full phrase a touch target while only the time reads as editable. */
+.rule-editor .flow-condition-note .flow-hold button.editor-direct-value { position: static; }
+.rule-editor .flow-hold button::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+}
+.rule-editor .flow-condition-note .editor-direct-value {
+  min-height: 34px;
+  padding: 2px 0;
+  font-size: inherit;
+}
+.rule-editor .flow-condition-note > .editor-change-meta svg { display: none; }
+.rule-editor .flow-range {
+  display: inline-flex;
+  align-items: center;
+  min-width: 0;
+  gap: var(--editor-space-1);
+}
+.rule-editor .flow-range .flow-term { flex: 1 1 auto; }
+@container (max-width: 340px) {
+  .rule-editor .flow-condition-note > .editor-change-meta {
+    padding: 0;
+    min-width: 28px;
+    min-height: 30px;
+    justify-content: center;
+  }
+  .rule-editor .flow-condition-note > .editor-change-meta span { display: none; }
+  .rule-editor .flow-condition-note > .editor-change-meta svg { display: block; }
+  .rule-editor .flow-range .editor-direct-value { padding-inline: 4px; gap: 2px; }
+}
+.rule-editor .flow-condition-body { min-width: 0; }
+.rule-editor .flow-condition-label code {
   color: var(--editor-muted);
   font-weight: 400;
   font-size: var(--editor-text-helper);
 }
 
-.rule-editor .flow-expression, .rule-editor .flow-term-part {
+.rule-editor .flow-expression {
+  position: relative;
+  isolation: isolate;
+  display: grid;
+  align-items: center;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  gap: var(--editor-space-2);
+  min-height: var(--editor-touch-height);
+}
+
+/* The settings button covers the row, while value and review buttons
+   retain separate hit targets and keyboard focus. */
+.rule-editor :is(.flow-expression, .flow-condition-label, .command-readline) > .editor-field-settings {
+  color: var(--editor-muted);
+  background: transparent;
+  min-height: var(--editor-touch-height);
+}
+
+.rule-editor .command-readline {
+  position: relative;
+  isolation: isolate;
+}
+
+.rule-editor :is(.flow-expression, .flow-condition-label, .command-readline) > .editor-field-settings::after {
+  position: absolute;
+  inset: 0;
+  content: "";
+  border-radius: var(--editor-radius-sm);
+}
+
+.rule-editor .flow-expression .flow-condition-content button,
+.rule-editor .command-readline .editor-direct-value:not(.editor-field-settings) {
+  position: relative;
+  z-index: 1;
+}
+
+.rule-editor :is(.flow-expression, .flow-condition-label, .command-readline) > .editor-field-settings:is(:hover, :focus-visible) {
+  color: var(--editor-accent-deep);
+  background: var(--editor-accent-faint);
+}
+
+.rule-editor .flow-device-name, .rule-editor .flow-condition-value, .rule-editor .flow-term-part, .rule-editor .flow-term {
   display: flex;
   flex-wrap: wrap;
-  align-items: baseline;
-  gap: 5px var(--editor-space-2);
+  align-items: center;
+  gap: var(--editor-space-1) var(--editor-space-2);
+  min-width: 0;
 }
 
-.rule-editor .flow-term {
-  display: flex;
-  flex-direction: column;
-}
-
-.rule-editor .flow-term strong {
-  font-weight: 650;
-  font-size: var(--editor-text-body);
-}
-
-.rule-editor .flow-operator {
+.rule-editor .flow-condition-value {
+  font-size: var(--editor-text-control);
   color: var(--editor-muted);
+}
+
+.rule-editor .flow-term strong, .rule-editor .flow-device-name strong {
+  color: var(--editor-ink);
+  font-weight: 600;
+  min-width: 0;
+}
+
+.rule-editor .flow-operator { white-space: nowrap; }
+
+.rule-editor .flow-trigger {
+  font-weight: 600;
+  font-size: var(--editor-text-helper);
+  color: var(--editor-muted);
+  background: var(--editor-subtle);
+  padding: 2px var(--editor-space-2);
+  border-radius: var(--editor-radius-pill);
+}
+
+.rule-editor .flow-trigger[data-trigger="Always"] {
+  color: var(--editor-accent-deep);
+  background: var(--editor-accent-faint);
 }
 
 .rule-editor .flow-branch {
@@ -177,18 +288,7 @@
 
 /* Simple one-path rules share leaf cards with branches, with no empty alternate frame. */
 .rule-editor .flow-single-path {
-  position: relative;
   margin-top: var(--editor-space-5);
-}
-
-.rule-editor .flow-single-path::before {
-  content: '';
-  position: absolute;
-  left: 50%;
-  top: calc(-1 * var(--editor-space-5));
-  width: 1px;
-  height: var(--editor-space-5);
-  background: var(--editor-line);
 }
 
 .rule-editor .flow-branch > summary, .rule-editor .flow-command > summary, .rule-editor .flow-schedule-summary {
@@ -252,7 +352,8 @@
   display: none;
 }
 
-.rule-editor .flow-branch[open] > summary > .flow-folded-count {
+.rule-editor .flow-branch[open] > summary > .flow-folded-count,
+.rule-editor .flow-branch[open]:has(.editor-change-badge) > summary > .flow-folded-change {
   display: none;
 }
 
@@ -366,9 +467,21 @@
   color: var(--editor-ink);
 }
 
+.rule-editor .flow-schedule-time {
+  display: grid;
+  min-width: 0;
+  gap: 2px;
+  overflow-wrap: anywhere;
+}
+.rule-editor .flow-schedule-time small {
+  font-size: var(--editor-text-helper);
+  color: var(--editor-muted);
+  font-weight: 500;
+}
 .rule-editor .flow-clock strong {
   font-variant-numeric: tabular-nums;
-  font-size: 24px;
+  font-size: var(--editor-text-section);
+  min-width: 0;
 }
 
 .rule-editor .flow-clock svg {
@@ -379,6 +492,29 @@
   flex: 0 0 24px;
   width: 24px;
   height: 24px;
+}
+
+.rule-editor .flow-routine-time {
+  border-radius: var(--editor-radius);
+  padding: var(--editor-space-2) var(--editor-space-3);
+}
+
+.rule-editor .flow-routine-time > .flow-clock {
+  position: relative;
+  display: flex;
+  gap: var(--editor-space-3);
+  min-height: var(--editor-touch-height);
+}
+
+.rule-editor .flow-clock .editor-schedule-value {
+  justify-self: start;
+  font-variant-numeric: tabular-nums;
+  padding-inline: 2px;
+  font-size: var(--editor-text-section);
+}
+
+.rule-editor .flow-routine-time .editor-node-json {
+  margin: 0;
 }
 
 .rule-editor .flow-schedule-body {
@@ -402,19 +538,12 @@
 }
 
 .rule-editor .flow-target {
+  overflow-wrap: anywhere;
   color: var(--editor-ink);
   font-size: var(--editor-text-body);
   font-weight: 600;
   flex: 0 1 auto;
   min-width: 0;
-}
-
-.rule-editor .flow-target small {
-  display: inline-block;
-  margin-inline-start: .25em;
-  max-width: 100%;
-  overflow-wrap: anywhere;
-  font-size: var(--editor-text-helper);
 }
 
 .rule-editor .flow-operation {
@@ -469,10 +598,6 @@
   color: var(--editor-violet);
 }
 
-.rule-editor .flow-delay button {
-  margin-left: auto;
-}
-
 .rule-editor .flow-other {
   padding: 14px var(--editor-space-4);
 }
@@ -488,7 +613,7 @@
   padding: 2px 6px;
 }
 
-.rule-editor .flow-schedule-summary > .flow-status {
+.rule-editor .flow-schedule-summary > .flow-status, .rule-editor .flow-schedule-summary > .flow-order {
   grid-column: 1/-1;
 }
 
@@ -572,18 +697,21 @@
   margin: 9px;
 }
 
-.rule-editor .flow-term-part {
-  min-width: 0;
-  max-width: 100%;
-}
-
 .rule-editor .flow-command-line {
   flex: 1;
   min-width: 0;
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--editor-space-2);
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 2px var(--editor-space-2);
   align-items: center;
+}
+
+.rule-editor .flow-command-line > .editor-icon-well {
+  grid-row: 1 / 3;
+}
+
+.rule-editor .flow-command-line > .flow-operation {
+  grid-column: 2;
 }
 
 .rule-editor .flow-command-details {
@@ -653,33 +781,16 @@
   border-radius: var(--editor-radius-sm);
 }
 
-.rule-editor .flow-decision-head[data-root="true"] .flow-decision-name {
-  padding-right: var(--editor-space-4);
-  border-right: 1px solid var(--editor-line);
-}
-
 .rule-editor .flow-condition-content {
   min-width: 0;
-  display: flex;
-  align-items: center;
-  gap: var(--editor-space-3);
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  justify-items: start;
+  gap: 2px;
 }
 
 .rule-editor .flow-branch:not([open]) {
   padding-bottom: var(--editor-space-2);
-}
-
-.rule-editor .flow-delay .editor-value-control {
-  margin-left: auto;
-}
-
-.rule-editor .flow-decision-head[data-root="false"] {
-  min-height: 60px;
-  grid-template-columns: auto minmax(0, 1fr) auto auto;
-}
-
-.rule-editor .flow-decision-head[data-root="false"] > .flow-decision-name {
-  display: none;
 }
 
 .rule-editor .flow-layout-toggle > button {
@@ -736,31 +847,20 @@
     padding: 0;
   }
 
-  .rule-editor .flow-decision-head {
-    padding: 14px;
-    gap: 10px;
-    grid-template-columns: auto minmax(0, 1fr);
-  }
-
-  .rule-editor .flow-decision-head:has(.flow-layout-toggle) {
-    grid-template-columns: auto minmax(0, 1fr);
-  }
-
-  .rule-editor .flow-decision-head:has(.flow-layout-toggle) > .flow-conditions {
-    grid-column: 2;
-    grid-row: 1;
+  .rule-editor .flow-decision-head, .rule-editor .flow-routine-time {
+    padding: var(--editor-space-2);
   }
 
   .rule-editor .flow-layout-toggle {
-    grid-column: 1 / -1;
-    grid-row: auto;
-    justify-self: end;
     min-height: 44px;
   }
 
-  .rule-editor .flow-decision-name {
-    justify-self: start;
-    padding: 2px 6px;
+  .rule-editor .flow-decision-heading {
+    gap: var(--editor-space-1);
+  }
+
+  .rule-editor .flow-condition-source {
+    min-height: 40px;
   }
 
   .rule-editor .flow-branch {
@@ -816,31 +916,9 @@
     padding: 14px var(--editor-space-3);
   }
 
-  .rule-editor .flow-decision-head[data-root="true"] > .flow-decision-name {
-    grid-column: 2;
-    grid-row: 1;
-    padding: 0;
-    color: var(--editor-muted);
-    font-size: var(--editor-text-helper);
-    font-weight: 600;
-  }
-
   .rule-editor .flow-layout-toggle > button {
     min-height: 40px;
-  }
-
-  .rule-editor .flow-command-line {
-    grid-template-columns: auto minmax(0, 1fr);
-    gap: 2px 10px;
-    display: grid;
-  }
-
-  .rule-editor .flow-command-line > .editor-icon-well {
-    grid-row: 1 / 3;
-  }
-
-  .rule-editor .flow-command-line > .flow-operation {
-    grid-column: 2;
+    padding-inline: var(--editor-space-2);
   }
 
   .rule-editor .flow-decision[data-split="true"] > .flow-branches {
@@ -860,14 +938,6 @@
     gap: 5px;
   }
 
-  .rule-editor .flow-decision-head[data-root="true"] .flow-decision-name {
-    border-right: 0;
-  }
-
-  .rule-editor .flow-term strong {
-    font-size: var(--editor-text-body);
-  }
-
   .rule-editor .flow-leaf > .flow-delay {
     min-height: 76px;
   }
@@ -877,45 +947,10 @@
     grid-column: 1 / -1;
   }
 
-  .rule-editor .flow-condition-source {
-    grid-column: 1 / -1;
-  }
+}
 
-  .rule-editor .flow-decision-head[data-root="false"] {
-    grid-template-columns: auto minmax(0, 1fr);
-  }
-
-  .rule-editor .flow-decision-head[data-root="true"] {
-    grid-template-columns: auto minmax(0, 1fr) auto;
-    grid-template-rows: auto auto;
-    min-height: 110px;
-    padding: var(--editor-space-3);
-    gap: var(--editor-space-1) 10px;
-    align-content: center;
-  }
-
-  .rule-editor .flow-decision-head[data-root="true"] > .editor-icon-well {
-    grid-column: 1;
-    grid-row: 1 / 3;
-    align-self: center;
-  }
-
-  .rule-editor .flow-decision-head[data-root="true"] > .flow-conditions {
-    grid-column: 2 / -1;
-    grid-row: 2;
-    min-width: 0;
-  }
-
-  .rule-editor .flow-decision-head[data-root="true"] > .flow-condition-source {
-    grid-column: 3;
-    grid-row: 1;
-    align-self: center;
-    padding: 0;
-  }
-
-  .rule-editor .flow-decision-head[data-root="true"] > .flow-layout-toggle {
-    grid-column: 2 / -1;
-    grid-row: 3;
-  }
-
+@container (max-width: 230px) {
+  .rule-editor .flow-expression > .editor-icon-well { display: none; }
+  .rule-editor .flow-expression { grid-template-columns: minmax(0, 1fr) auto; }
+  .rule-editor :is(.flow-expression, .flow-condition-label, .command-readline) > .editor-field-settings { padding-inline: var(--editor-space-1); }
 }

@@ -18,6 +18,7 @@
     ]
   },
   "vars": {
+    "MCP_BETA_ENABLED": "false",
     "SMARTTHINGS_API_BASE": "https://api.smartthings.com/v1",
     "GPT_ACTIONS_CLIENT_ID": "",
     "GPT_ACTIONS_REDIRECT_URIS": ""

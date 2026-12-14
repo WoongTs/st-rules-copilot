@@ -3,7 +3,25 @@
 @import "./styles/base.css";
 @import "./styles/controls.css";
 @import "./styles/shell.css";
+@import "./styles/demo-info.css";
 @import "./styles/flow.css";
 @import "./styles/forms.css";
 @import "./styles/review.css";
 @import "./styles/connection.css";
+
+/* Web-only font and document sizing. The embedded card shares component CSS. */
+@font-face {
+  font-family: "Editor Pretendard";
+  src: url("./assets/PretendardVariable.woff2") format("woff2");
+  font-weight: 45 920;
+  font-style: normal;
+  font-display: swap;
+}
+
+html:has(.rule-editor) {
+  scrollbar-gutter: stable;
+}
+
+body:has(.rule-editor) {
+  min-width: 0;
+}

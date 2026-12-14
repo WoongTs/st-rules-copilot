@@ -170,7 +170,46 @@ describe("MCP PAT recovery", () => {
     expect(result.structuredContent.messageForUser).toContain("잠시");
   });
 
-  it("preserves a rejected status write and its evidence while adding recovery", async () => {
+  it.each([
+    [422, "rejected_by_smartthings"], [200, "update_not_confirmed"]
+  ] as const)("reports an update with HTTP %i and a mismatching readback without replay", async (status, executionStatus) => {
+    const current = await connection();
+    const before = { id: "rule-1", name: "Existing", actions: [] };
+    fetchMock.mockImplementation(async (_url: RequestInfo | URL, init?: RequestInit) =>
+      init?.method === "PUT" ? jsonResponse({ result: "mock" }, status) : jsonResponse(before)
+    );
+    const result = await call(toolNames.updateRuleConfirmed, {
+      locationId: "loc-1", ruleId: "rule-1", ruleJson: switchOnRuleJson()
+    }, { Cookie: current.cookie });
+    expect(result.structuredContent).toMatchObject({
+      ok: false, executionStatus, request: { method: "PUT", body: switchOnRuleJson() },
+      response: { status, body: { result: "mock" } }, readback: { confirmed: false, body: before },
+      guidance: { instructions: expect.arrayContaining([
+        expect.stringContaining("Never automatically resend a write"),
+        expect.stringContaining("executionStatus, request, response, and readback")
+      ]) }
+    });
+    if (status === 422) {
+      expect(result.structuredContent.guidance).toMatchObject({
+        next: { tool: "checkRuleJsonReferences" },
+        instructions: expect.arrayContaining([expect.stringContaining("new explicit confirmation")])
+      });
+    } else {
+      expect(result.structuredContent.guidance).not.toHaveProperty("next");
+    }
+    expect(fetchMock.mock.calls.filter(([, init]) => init?.method === "PUT")).toHaveLength(1);
+  });
+
+  it.each(["Enabled", "Disabled"])("rejects a cached MCP status call for %s before contacting SmartThings", async targetStatus => {
+    const { cookie } = await connection();
+    const result = await call(toolNames.setRuleStatusConfirmed, {
+      locationId: "loc-1", ruleId: "rule-1", targetStatus
+    }, { Cookie: cookie });
+    expect(result.isError).toBe(true);
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it("preserves a rejected legacy Actions status write and its evidence while adding recovery", async () => {
     const current = await connection();
     let requested = false;
     fetchMock.mockImplementation(async (_input: RequestInfo | URL, init?: RequestInit) => {
@@ -182,9 +221,12 @@ describe("MCP PAT recovery", () => {
         ? jsonResponse({ error: "Unauthorized" }, 401)
         : jsonResponse({ id: "rule-1", name: "Existing", status: "Enabled" });
     });
-    const result = await call(toolNames.setRuleStatusConfirmed, {
-      locationId: "loc-1", ruleId: "rule-1", targetStatus: "Disabled"
-    }, { Cookie: current.cookie });
+    const response = await app.request("/action/rules/set-status", {
+      method: "POST",
+      headers: { Cookie: current.cookie, "Content-Type": "application/json" },
+      body: JSON.stringify({ locationId: "loc-1", ruleId: "rule-1", targetStatus: "Disabled" })
+    }, env);
+    const result = await response.json<McpResult>();
     expect(result.structuredContent).toMatchObject({
       ok: false,
       executionStatus: "rejected_by_smartthings",
@@ -196,6 +238,72 @@ describe("MCP PAT recovery", () => {
     await expectBoundLink(result, current.connectionId);
     expect(fetchMock.mock.calls.filter(([, init]) => init?.method === "PUT")).toHaveLength(1);
   });
+
+  it.each(["different", "network", "readback", "missing-id", "gateway", "normalized"] as const)(
+    "requires the created Rule body before counting a success (%s)", async mode => {
+      const { cookie } = await connection();
+      const ruleJson = switchOnRuleJson();
+      const methods: string[] = [];
+      fetchMock.mockImplementation(async (input: RequestInfo | URL, init?: RequestInit) => {
+        const url = new URL(String(input));
+        methods.push(init?.method ?? "GET");
+        if (init?.method === "POST") {
+          if (mode === "network") throw new Error("Simulated transport failure");
+          if (mode === "gateway") return jsonResponse({ error: "unavailable" }, 502);
+          return jsonResponse(mode === "missing-id" ? {} : { id: "new" }, 201);
+        }
+        if (url.pathname === "/v1/rules") return jsonResponse({ items: [] });
+        if (mode === "readback") throw new Error("Simulated readback failure");
+        const detail = structuredClone(ruleJson);
+        if (mode === "different") detail.actions[0].command.commands[0].command = "off";
+        if (mode === "normalized") Reflect.deleteProperty(detail.actions[0].command.commands[0], "arguments");
+        return jsonResponse({ id: "new", ...detail });
+      });
+      const result = await call(toolNames.createRuleConfirmed, { locationId: "loc-1", ruleJson }, { Cookie: cookie });
+      const success = mode === "normalized";
+      expect(result.structuredContent).toMatchObject({
+        ok: success, executionStatus: success ? "created" : "create_not_confirmed",
+        request: { method: "POST", body: ruleJson },
+        response: mode === "network" ? null : { status: mode === "gateway" ? 502 : 201 },
+        readback: success || mode === "different" ? { confirmed: success } : null
+      });
+      if (!success) expect(result.content[0].text).toContain("재전송하지");
+      expect(methods).toEqual(["network", "missing-id", "gateway"].includes(mode)
+        ? ["GET", "POST"] : ["GET", "POST", "GET"]);
+      expect(await env.APP_KV.get("metrics:rules_created:total")).toBe(success ? "1" : null);
+    }
+  );
+
+  it.each(["wrong-id", "wrong-location", "extra-action", "network", "readback"] as const)(
+    "preserves update evidence without retrying on %s", async mode => {
+      const { cookie } = await connection();
+      const ruleJson = switchOnRuleJson();
+      const before = { id: "rule-1", name: "Existing", actions: [] };
+      const methods: string[] = [];
+      fetchMock.mockImplementation(async (_url: RequestInfo | URL, init?: RequestInit) => {
+        methods.push(init?.method ?? "GET");
+        if (methods.length === 1) return jsonResponse(before);
+        if (init?.method === "PUT") {
+          if (mode === "network") throw new Error("Simulated transport failure");
+          return jsonResponse({ id: "rule-1" });
+        }
+        if (mode === "readback") throw new Error("Simulated readback failure");
+        return jsonResponse({ ...ruleJson, id: mode === "wrong-id" ? "other" : "rule-1",
+          locationId: mode === "wrong-location" ? "other" : "loc-1",
+          actions: mode === "extra-action" ? [{ ...ruleJson.actions[0], then: [] }] : ruleJson.actions });
+      });
+      const result = await call(toolNames.updateRuleConfirmed, {
+        locationId: "loc-1", ruleId: "rule-1", ruleJson
+      }, { Cookie: cookie });
+      expect(result.structuredContent).toMatchObject({
+        ok: false, executionStatus: "update_not_confirmed", before,
+        request: { method: "PUT", body: ruleJson },
+        response: mode === "network" ? null : { status: 200 },
+        readback: mode === "readback" ? null : { confirmed: false }
+      });
+      expect(methods).toEqual(["GET", "PUT", "GET"]);
+    }
+  );
 
   it("keeps successful creation unconfirmed after a readback 401 without replaying it", async () => {
     const current = await connection();

@@ -1,11 +1,15 @@
-import { createContext, useContext, useMemo, useState, type ReactNode } from "react";
+import { createContext, useContext, useState, type ReactNode } from "react";
 import { Check, X } from "lucide-react";
-import type { DeviceSummary } from "../types";
 import type { DeviceIconTarget } from "../../../worker/src/device-appearance";
-import { resolveTargetsIcon, resolveIconUrl } from "./device-icons";
 import { SemanticIcon, type SemanticIconKind } from "./SemanticIcon";
 
 export type IconKind = SemanticIconKind;
+
+export function ApiLabel({ label, term }: {
+  label: string; term: "device" | "component" | "capability" | "attribute" | "if" | "then" | "else";
+}) {
+  return <span className="editor-api-label">{label} <span className="editor-api-key">({term})</span></span>;
+}
 
 /** A single icon surface for navigation, flow cards and review targets. */
 export function IconWell({ kind = "device", children, className = "" }: {
@@ -16,37 +20,34 @@ export function IconWell({ kind = "device", children, className = "" }: {
   </span>;
 }
 
-const DeviceIcons = createContext<ReadonlyMap<string, DeviceSummary>>(new Map());
-
-export function DeviceIconsProvider({ devices, children }: { devices: DeviceSummary[]; children: ReactNode }) {
-  const byId = useMemo(() => new Map(devices.map(d => [d.deviceId, d])), [devices]);
-  return <DeviceIcons.Provider value={byId}>{children}</DeviceIcons.Provider>;
-}
-
-export function DeviceIcon({ targets = [], fallback = "device" }: { targets?: readonly DeviceIconTarget[]; fallback?: "device" | "condition" | "automation" }) {
-  const key = resolveTargetsIcon(useContext(DeviceIcons), targets);
-  return key ? <RemoteDeviceIcon key={key} iconKey={key} fallback={fallback}/> : <IconWell kind={fallback}/>;
-}
-
-function RemoteDeviceIcon({ iconKey, fallback }: { iconKey: string; fallback: IconKind }) {
-  const [failed, setFailed] = useState(false);
-  const src = resolveIconUrl(iconKey);
-  if (failed || !src) return <IconWell kind={fallback}/>;
-  return <IconWell>
+// The host selects the allowed URL. A failed image keeps the original icon slot.
+export function DeviceImage({ src, fallback }: { src: string; fallback: IconKind }) {
+  const [state, setState] = useState<"loading" | "ready" | "failed">("loading");
+  if (state === "failed") return <IconWell kind={fallback}/>;
+  return <IconWell className={state === "loading" ? "editor-icon-loading" : ""}>
     <img src={src} crossOrigin="anonymous" referrerPolicy="no-referrer"
-      width={40} height={40} alt="" decoding="async" loading="lazy" onError={() => setFailed(true)}/>
+      width={40} height={40} alt="" decoding="async" loading="lazy"
+      onLoad={() => setState("ready")} onError={() => setState("failed")}/>
+    {state === "loading" && <SemanticIcon kind={fallback}/>}
   </IconWell>;
 }
 
+export const DeviceIcons = createContext<(targets: readonly DeviceIconTarget[], fallback: IconKind) => ReactNode>(() => null);
+
+export function DeviceIcon({ targets = [], fallback = "device" }: { targets?: readonly DeviceIconTarget[]; fallback?: "device" | "condition" | "automation" }) {
+  const render = useContext(DeviceIcons);
+  return render(targets, fallback) ?? <IconWell kind={fallback}/>;
+}
+
 /** Shared draft-only form actions; submission remains owned by each form. */
-export function EditActions({ onCancel, disabled = false, compact = true, iconOnly = false, hideConfirm = false }: {
-  onCancel: () => void; disabled?: boolean; compact?: boolean; iconOnly?: boolean; hideConfirm?: boolean;
+export function EditActions({ onCancel, disabled = false, compact = true, iconOnly = false, hideConfirm = false, confirmLabel = "확인" }: {
+  onCancel: () => void; disabled?: boolean; compact?: boolean; iconOnly?: boolean; hideConfirm?: boolean; confirmLabel?: string;
 }) {
   const compactClass = compact ? " editor-button--compact" : "";
   return <div className={iconOnly ? "command-editor-actions" : "editor-edit-buttons"}>
     {!hideConfirm && <button className={`editor-button editor-button--primary${compactClass}${iconOnly ? " editor-edit-confirm" : ""}`}
-      type="submit" aria-label="초안에 반영" title="초안에 반영" disabled={disabled}>
-      {iconOnly ? <Check size={20} aria-hidden="true" /> : "초안에 반영"}
+      type="submit" aria-label={confirmLabel} title={confirmLabel} disabled={disabled}>
+      {iconOnly ? <Check size={20} aria-hidden="true" /> : confirmLabel}
     </button>}
     <button className={`editor-button editor-button--text${compactClass}${iconOnly ? " editor-edit-cancel" : ""}`}
       type="button" onClick={onCancel} aria-label="편집 취소" title="편집 취소">

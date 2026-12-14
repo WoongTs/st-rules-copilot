@@ -3,18 +3,18 @@
 ## 전략
 
 웹앱의 기본 안내는 ChatGPT MCP 연결을 기준으로 한다. 기존 Custom GPT + GPT Actions
-계약은 유지하지만 사용자 화면에서는 기존 GPT 링크를 제거하고 지원 종료 안내 한 줄만 제공한다. Apps SDK 기반 UI는
-장기 후보이며 현재 런타임 계약에 포함하지 않는다.
+계약은 유지하지만 사용자 화면에서는 기존 GPT 링크를 제거하고 지원 종료 안내 한 줄만 제공한다.
+MCP Apps를 지원하면 [대화형 룰 편집기](#대화형-룰-편집기)를 사용할 수 있다.
 
 ## MCP 사용자 흐름
 
 1. 웹앱에서 PAT를 등록하고 ChatGPT 연결 방법을 확인한다.
-2. 웹 ChatGPT의 Plugins에서 ＋ → Add custom MCP server를 선택한다.
-3. 이름을 SmartThings Rules Copilot으로 입력하고 Connection의 Server URL에 현재 origin의 `/mcp`를 입력한다.
-4. 인증 방식 OAuth를 선택한다. ChatGPT 설정이나 대화에 PAT를 입력하지 않는다.
-5. 주의사항과 I understand and want to continue를 확인하고 Create as a plugin을 선택한다.
-6. Copilot 승인 화면의 권한을 확인하고 승인한다. PAT가 없으면 `/connect`에서 등록 후 이어간다.
-7. 생성한 플러그인을 설치하고 새 대화에서 @로 선택해 연결 상태와 기기 목록을 조회한다.
+2. [ChatGPT 플러그인](https://chatgpt.com/plugins)에서 **추가 → 사용자 지정 MCP 서버 추가**를 선택한다.
+3. 웹앱에 표시한 연결 이름과 주소를 사용한다. 기본은 SmartThings Rules Copilot과 현재 origin의 `/mcp`다.
+4. 인증은 기본값인 OAuth로 둔다. ChatGPT 설정이나 대화에 PAT를 입력하지 않는다.
+5. 주의사항을 읽고 체크한 뒤 **플러그인으로 생성**을 누른다. 다음 화면에서 등록한 이름이 표시된 **계속** 버튼을 누른다.
+6. Rules Copilot에서 요청자가 ChatGPT인지와 권한을 확인한 뒤 **연결 승인**을 누른다. PAT가 없으면 `/connect`에서 등록 후 이어간다.
+7. 새 대화에서 @를 입력하고 플러그인 목록에서 등록한 이름을 선택해 연결 상태와 기기 목록을 조회한다.
 8. 실제 기기·Rule을 조회해 초안을 검토하고 같은 채팅에서 명시 확인한 뒤 변경한다.
 9. 도구의 request/response/readback으로 결과를 확인한다.
 
@@ -104,7 +104,7 @@ Worker는 승인 시작·재개·완료 시 배포 설정의 client ID와 exact 
 - `listDevices`가 `hasMore=true`를 반환하면 중간 목록을 설명하지 않고 `nextCursor`로 즉시
   연속 조회한다. `hasMore=false` 이후에만 전체 조회 결과로 사용자에게 응답한다.
 - reference check 결과는 “1차 참조 점검을 통과한 초안”으로 표현한다.
-- 생성·수정·삭제·상태 변경 전 정확한 최종 내용을 보여준다.
+- 생성·수정·삭제 전 정확한 최종 내용을 보여준다. MCP에서 룰 활성화·비활성화는 일시 중단했다. 현재 상태는 조회할 수 있다. 기존 Actions의 상태 변경은 대상과 현재·목표 상태를 먼저 보여 준다.
 - write schema에 없는 confirmation boolean이나 review metadata를 추가하지 않는다.
 - 성공은 `executionStatus`와 `readback.confirmed=true`를 함께 확인한다.
 - PAT, OAuth token, Authorization header를 채팅에 요구하지 않는다.
@@ -126,7 +126,10 @@ private 상태 문서에서 관리한다.
 - 사용자 데이터 삭제 방법
 - 확인 전 write가 호출되지 않는 대표 대화
 
-## Apps SDK 장기 후보
+## 대화형 룰 편집기
 
-향후 필요하면 Rule draft 카드, 기기 선택, JSON 미리보기 같은 UI를 검토한다. 현재는
-Actions와 MCP가 같은 service layer와 structured result를 공유하는 것까지만 유지한다.
+[대화형 룰 편집기](04_MCP_AND_ACTION_CONTRACTS.md#대화형-룰-편집기)는 기존 `/mcp` 연결에서 제공하는 실험실 기능이다. GPT Actions의 동작은 그대로 유지한다.
+
+지원 호스트에는 새 룰과 기존 룰을 같은 카드로 표시한다. 그 외 클라이언트는 대화에서 초안을 검토한다. **채팅에 반영**을 누르면 참조를 검사하고 변경한 항목을 대화에 보낸다. 입력창에 메시지가 남으면 사용자가 전송한다. 이때는 실제 룰이 바뀌지 않는다. 카드 버전이 갱신되지 않으면 도구 목록을 새로 고친 뒤 새 카드를 요청한다.
+
+저장하려면 최종 JSON을 채팅에서 확인하고 명시적으로 승인한다. 수정할 때는 원본과 수정본을 함께 확인한다. 그 사이 본문이 바뀌면 변경한 내용으로 다시 검토한다.

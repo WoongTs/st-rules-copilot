@@ -226,6 +226,7 @@ actionApp.post("/rules/delete", async (c) => {
   return c.json(result.ok ? response : { ...response, isError: true });
 });
 
+// The MCP registration pause does not change this legacy Actions operation or its schema.
 actionApp.post("/rules/set-status", async (c) => {
   const body = setRuleStatusConfirmedSchema.safeParse(await readJson(c.req.raw));
   if (!body.success) {
@@ -265,11 +266,11 @@ actionApp.post("/rules/check-json-references", async (c) => {
   const connectionId = await requireExistingConnection(c.req.raw, c.env);
   const service = new SmartThingsService(c.env);
   const check = await service.checkRuleJsonReferences(connectionId, body.data);
-  const parts = referenceCheckResultParts(check.referencesOk, actionToolNames);
-  const { messageForUser: _messageForUser, ...checkData } = check;
+  const parts = referenceCheckResultParts(check.referencesOk, actionToolNames, check.advice, "review");
   return c.json(toolResult(parts.text, {
     ok: true,
-    ...checkData,
+    referencesOk: check.referencesOk,
+    errors: check.errors,
     ...(parts.guidance ? { guidance: parts.guidance } : {})
   }));
 });
@@ -313,7 +314,7 @@ actionApp.post("/capabilities/inspect-context", async (c) => {
   const connectionId = await requireExistingConnection(c.req.raw, c.env);
   const service = new SmartThingsService(c.env);
   const result = await service.inspectCapabilityContext(connectionId, body.data);
-  const parts = capabilityContextResultParts(actionToolNames);
+  const parts = capabilityContextResultParts(result.contexts.some(item => item.warnings.length > 0));
   return c.json(toolResult(parts.text, {
     ok: true,
     contexts: result.contexts,
@@ -323,8 +324,8 @@ actionApp.post("/capabilities/inspect-context", async (c) => {
 
 actionApp.get("/rule-references", (c) => {
   const references = searchRuleReferences(referenceFiltersFromUrl(c.req.url));
-  const parts = ruleReferenceSearchResultParts();
-  return c.json(toolResult(`${references.length}개 Rule 예시 참조를 찾았습니다. ${parts.text}`, {
+  const parts = ruleReferenceSearchResultParts(references.length);
+  return c.json(toolResult(parts.text, {
     ok: true,
     ...(parts.guidance ? { guidance: parts.guidance } : {}),
     references
@@ -350,6 +351,11 @@ actionApp.get("/rule-references/:referenceId", (c) => {
 });
 
 function buildOpenApi(request: Request, env: Env) {
+  // MCP Apps uses the standard grant. Card tools and the legacy beta grant are MCP-only.
+  const actionScopes = {
+    [SMARTTHINGS_RULES_SCOPE]:
+      "Read SmartThings locations, devices, and rules, and manage rules after explicit in-chat confirmation."
+  };
   const baseUrl = publicBaseUrl(request, env);
   return {
     openapi: "3.1.0",
@@ -360,7 +366,7 @@ function buildOpenApi(request: Request, env: Env) {
         "SmartThings context, Rule JSON reference-check, and chat-confirmed Rule execution endpoints for GPT Actions."
     },
     servers: [{ url: `${baseUrl}/action` }],
-    security: [{ OAuth2: [SMARTTHINGS_RULES_SCOPE] }],
+    security: [{ OAuth2: Object.keys(actionScopes) }],
     paths: {
       "/status": {
         get: {
@@ -409,8 +415,7 @@ function buildOpenApi(request: Request, env: Env) {
                 minimum: 0,
                 maximum: Number.MAX_SAFE_INTEGER
               },
-              description:
-                "Optional nextCursor from a previous listDevices result. Continue automatically while hasMore is true."
+              description: deviceListCursorSchema.description
             }
           ],
           responses: jsonResponse("DeviceListResponse")
@@ -548,10 +553,7 @@ function buildOpenApi(request: Request, env: Env) {
             authorizationCode: {
               authorizationUrl: `${baseUrl}/oauth/authorize`,
               tokenUrl: `${baseUrl}/oauth/token`,
-              scopes: {
-                [SMARTTHINGS_RULES_SCOPE]:
-                  "Read SmartThings locations, devices, and rules, and manage rules after explicit in-chat confirmation."
-              }
+              scopes: actionScopes
             }
           }
         }
@@ -1132,8 +1134,7 @@ function ruleJsonReferenceCheckInputSchema() {
       },
       ruleJson: {
         $ref: "#/components/schemas/SmartThingsRuleJsonDraft",
-        description:
-          "SmartThings Rule JSON drafted by the model before calling this reference check."
+        description: ruleJsonReferenceCheckSchema.shape.ruleJson.description
       }
     }
   };
@@ -1187,7 +1188,7 @@ function ruleJsonReferenceCheckStructuredContentSchema() {
       referencesOk: {
         type: "boolean",
         description:
-          "True only when no location/device/component/capability reference errors were found."
+          "True when the required location/device/component/capability checks found no errors. Optional advice does not affect this flag or prove SmartThings acceptance."
       },
       guidance: { $ref: "#/components/schemas/ToolGuidance" },
       errors: {

@@ -470,7 +470,8 @@ export default function App({ localEditor = false }: { localEditor?: boolean }) 
       className="labs-entry"
       title="실험실 - Rules GUI 편집기"
       icon={<FlaskConical size={18} aria-hidden="true" />}
-      extra={
+      extra={<>
+        <Link className="labs-demo-link" to="/labs/rules?demo=1">체험 모드</Link>
         <Button variant="secondary" aria-label="Rules GUI 편집기 열기" onClick={() => {
           const path = '/labs/rules' + (selectedLocationId ? '?' + new URLSearchParams({locationId:selectedLocationId}) : '');
           if (connected) {
@@ -482,7 +483,7 @@ export default function App({ localEditor = false }: { localEditor?: boolean }) 
             document.getElementById('pat')?.scrollIntoView({block:'center', behavior:'smooth'});
           }
         }}>열기</Button>
-      }
+      </>}
     >
       <p className="muted">기존 룰을 흐름으로 보고 수정할 수 있습니다. 변경 검토 후 적용하면 실제 룰에 저장됩니다.</p>
     </Card>
@@ -654,6 +655,7 @@ export default function App({ localEditor = false }: { localEditor?: boolean }) 
             {!isReconnectMode && (
               <p className="muted">스마트싱스 환경을 읽어오기 위해 Locations, Devices, Rules 권한을 부여한 PAT가 필요합니다.</p>
             )}
+            <p className="muted">편집기에서 장소 모드 목록도 보려면 PAT 발급 시 장소(Locations)와 모드(Modes)의 읽기 권한을 선택하세요.</p>
             {isOAuthContinuation && <p className="muted connection-flow-note">PAT를 등록하면 시작한 AI 연결 승인으로 이어갈 수 있습니다.</p>}
             <div style={{ marginTop: "12px", marginBottom: "8px" }}>
               <a className="text-link" href={SMARTTHINGS_PAT_URL} target="_blank" rel="noreferrer">

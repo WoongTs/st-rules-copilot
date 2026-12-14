@@ -2,12 +2,14 @@ import type { OAuthHelpers } from "@cloudflare/workers-oauth-provider";
 
 export type Env = Omit<
   Cloudflare.Env,
+  | "MCP_BETA_ENABLED"
   | "SMARTTHINGS_API_BASE"
   | "ST_TOKEN_ENC_KEY"
   | "GPT_ACTIONS_CLIENT_ID"
   | "GPT_ACTIONS_REDIRECT_URIS"
   | "RULE_REVIEWS"
 > & {
+  MCP_BETA_ENABLED?: string;
   SMARTTHINGS_API_BASE: string;
   ST_TOKEN_ENC_KEY?: string;
   OAUTH_PROVIDER?: OAuthHelpers;

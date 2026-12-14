@@ -17,6 +17,77 @@ function setup(){
  return {env,call,handle,clear,getByName};
 }
 describe('browser editor boundary',()=>{
+ it('reads only location-scoped modes via the browser PAT and returns minimal current labels',async()=>{
+  const {env,call,handle}=setup();
+  env.APP_BASE_URL='https://app.test';
+  env.SMARTTHINGS_API_BASE='https://smartthings.test/v1';
+  await new TokenStore(env).savePat('conn_abcdefghijklmnopqrstuv','synthetic-mode-test');
+  const paths:string[]=[];
+  vi.spyOn(globalThis,'fetch').mockImplementation(async (input,init)=>{
+   const url=new URL(String(input));
+   const auth=new Headers(init?.headers).get('Authorization');
+   if(url.origin!=='https://smartthings.test'||auth!=='Bearer synthetic-mode-test'||init?.method!=='GET'||init.redirect!=='manual')
+    throw Error('Unexpected mode request');
+   paths.push(url.pathname+url.search);
+   if(!url.search)return Response.json({items:[{id:'mode-home',name:'Home',label:'집',extra:'private'}],
+    _links:{next:{href:'/locations/home/modes?page=2'}}});
+   return Response.json({items:[{id:'mode-away',name:'외출',locationId:'home'},{id:'mode-night'}]});
+  });
+  const response=await call('modes?locationId=home');
+  expect(response.status).toBe(200);
+  expect(response.headers.get('Cache-Control')).toBe('no-store');
+  expect(await response.json()).toEqual({ok:true,locationId:'home',modes:[
+   {id:'mode-home',name:'집'},{id:'mode-away',name:'외출'},{id:'mode-night',name:'mode-night'}
+  ]});
+  expect(paths).toEqual(['/v1/locations/home/modes','/v1/locations/home/modes?page=2']);
+  expect(handle).not.toHaveBeenCalled();
+ });
+ it('rejects missing credentials, cross-site or OAuth mode reads and malformed location IDs before fetch',async()=>{
+  const {env,call}=setup();
+  env.APP_BASE_URL='https://app.test';
+  const fetched=vi.spyOn(globalThis,'fetch').mockImplementation(async()=>{throw Error('Unexpected mode read');});
+  const path='modes?locationId=home';
+  expect((await call(path,'GET',undefined,{Cookie:''})).status).toBe(401);
+  // Durable Objects can persist between cases. Use a separate, unconnected browser session.
+  expect((await call(path,'GET',undefined,{Cookie:'st_rule_copilot=conn_zzzzzzzzzzzzzzzzzzzzzz'})).status).toBe(401);
+  await new TokenStore(env).savePat('conn_abcdefghijklmnopqrstuv','synthetic-mode-test');
+  for(const query of ['','?locationId=','?locationId=home%2Frooms','?locationId=..','?locationId=a&locationId=b',
+    '?locationId=home&connectionId=other','?locationId='+('x'.repeat(201))]){
+   expect((await call('modes'+query)).status).toBe(400);
+  }
+  for(const headers of [{Origin:'https://attacker.test'},{Authorization:'Bearer synthetic'},{'Sec-Fetch-Site':'cross-site'}] as Record<string,string>[]){
+   expect((await call(path,'GET',undefined,headers)).status).toBe(403);
+  }
+  expect((await call(path,'POST',{})).status).toBe(404);
+  env.AUTHENTICATED_CONNECTION_ID='other';
+  expect((await call(path)).status).toBe(403);
+  expect(fetched).not.toHaveBeenCalled();
+ });
+ it('keeps permission denial distinct from failed authentication and rejects partial or out-of-scope mode lists',async()=>{
+  const {env,call}=setup();
+  env.APP_BASE_URL='https://app.test';
+  env.SMARTTHINGS_API_BASE='https://smartthings.test/v1';
+  await new TokenStore(env).savePat('conn_abcdefghijklmnopqrstuv','synthetic-mode-test');
+  const fetchSpy=vi.spyOn(globalThis,'fetch').mockImplementation(async()=>{throw Error('Unexpected extra mode page');});
+  const read=()=>call('modes?locationId=home');
+  for(const [status,code] of [[403,'SMARTTHINGS_PERMISSION_DENIED'],[401,'SMARTTHINGS_AUTH_FAILED'],[429,'SMARTTHINGS_RATE_LIMITED']] as const){
+   fetchSpy.mockResolvedValueOnce(Response.json({reason:'private upstream body'},{status}));
+   const response=await read();
+   expect(response.status).toBe(status);
+   expect(response.headers.get('Cache-Control')).toBe('no-store');
+   const body=await response.json();
+   expect(body).toMatchObject({ok:false,code});
+   expect(JSON.stringify(body)).not.toContain('private upstream body');
+  }
+  for(const payload of [{items:[{id:'mode',locationId:'other'}]}, {items:[{name:'No id'}]},
+    {items:[],_links:{next:{href:'/v1/locations/other/modes'}}}, {items:[],_links:{next:{href:'https://example.invalid/v1/locations/home/modes'}}},
+    {items:[],_links:{next:{href:'/locations/home/modes'}}}, {}, null]){
+   fetchSpy.mockClear();
+   fetchSpy.mockResolvedValueOnce(Response.json(payload));
+   expect((await read()).status).toBe(502);
+   expect(fetchSpy).toHaveBeenCalledTimes(1);
+  }
+ });
  it('rejects cross-site, bearer, missing-cookie and altered apply bodies before dispatch',async()=>{
   const {call,handle}=setup();
   const cases:Record<string,string>[]=[{Origin:'https://attacker.test'},{Authorization:'Bearer synthetic'},{Cookie:''},{'X-Editor-Intent':''},{'Sec-Fetch-Site':'cross-site'}];

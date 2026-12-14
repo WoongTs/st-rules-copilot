@@ -78,6 +78,9 @@ DELETE /api/smartthings/token
 
 ```text
 POST /mcp
+DELETE /mcp          (카드 연결 세션 종료)
+POST /mcp/beta       (선택 기능)
+DELETE /mcp/beta     (카드 연결 세션 종료)
 GET  /action/openapi.json
 GET/POST /action/*
 ```
@@ -104,7 +107,7 @@ GET은 동의 화면을 표시하거나 PAT 설정으로 이동한다. cookie/PA
 
 ## OAuth client 정책
 
-- 공개 scope는 `smartthings:rules` 하나다. 조회와 관리 권한을 함께 표시한다.
+- 기본 scope `smartthings:rules`는 조회와 관리 권한을 함께 표시한다. 베타를 켠 환경에서만 별도 관리 범위 `smartthings:rules:beta`를 추가로 광고한다.
 - public client는 authorization code + PKCE S256이 필수다.
 - `plain` PKCE와 implicit flow는 client 종류와 관계없이 거부한다.
 - `client_secret_basic` 또는 `client_secret_post`로 인증하는 confidential client는
@@ -193,6 +196,18 @@ permissions policy를 적용한다.
 
 ## 배포 설정
 
+### MCP Apps 편집기와 기존 베타 경로
+
+환경별 변수 `MCP_BETA_ENABLED`가 문자열 `true`일 때만 베타 경로와 전용 보호 리소스 메타데이터를 연다. 생략하거나 끄면 둘 다 404를 반환한다. 기존 `/mcp/*`와 `/.well-known/*`는 Worker가 먼저 처리한다.
+
+연결 안내는 항상 `/mcp`를 제시한다. `smartthings:rules` 권한으로 초기화할 때 MCP Apps HTML 지원을 알린 클라이언트에만 카드 세션을 발급한다. 미지원 클라이언트와 기존 단일 요청은 세션 없이 텍스트 도구를 이용한다.
+
+프런트엔드 빌드는 공통 편집기를 단일 HTML로 묶어 `dist/mcp/beta/card.txt`에 쓴다. Worker는 카드 리소스를 읽을 때만 ASSETS 바인딩으로 파일을 읽는다. 직접 요청은 차단하고 잘못된 자산이나 웹앱 기본 문서를 카드로 보내지 않는다. 앱 빌드에 시험 자료는 필요하지 않다.
+
+요청마다 MCP 서버와 전송 객체를 만든다. 경로별 OAuth 범위와 세션 ID를 함께 해시해 정식·베타·이전 조회 전용 세션을 구분한다. 초기화 시 협상 결과만 기존 연결별 ConnectionGate의 SQLite에 보관한다. 한 연결에 최대 24개까지 유지하며 기존 만료 알람을 공유한다. 새 바인딩은 필요하지 않다.
+
+### 공통 설정
+
 공개 Wrangler 예시는 기본 Worker 하나의 KV namespace, Durable Object storage,
 encryption secret, OAuth client만 설정한다. 공개 설계 문서는 코드 계약만 설명하며 실제
 resource ID, deployment version, live 검증 원문은 포함하지 않는다.
@@ -205,6 +220,7 @@ resource ID, deployment version, live 검증 원문은 포함하지 않는다.
 | --- | --- |
 | GET /api/editor/session | 불투명 연결 scope·credential, 연결 여부·만료 시각 |
 | GET /api/editor/devices?locationId=… | 편집용 기기 목록·최소 아이콘 정보 |
+| GET /api/editor/modes?locationId=… | 선택한 장소의 모드 ID와 표시 이름. 브라우저 연결로만 조회 |
 | GET /api/editor/rules?locationId=… | 편집용 룰 목록·최소 아이콘 대상 |
 | GET /api/editor/capability-context | 지정 기기·컴포넌트·기능의 편집 정보만 조회 |
 | POST /api/editor/reviews | 원본·초안 검증과 불변 검토 생성 |

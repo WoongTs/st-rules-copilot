@@ -11,7 +11,8 @@ import { buildSessionCookie, readConnectionId } from "./cookies";
 import { AppError, isPatRecoveryError, toErrorBody } from "./errors";
 import { randomId } from "./crypto";
 import { actionApp } from "./action";
-import { handleMcpRequest } from "./mcp";
+import { BETA_METADATA_PATH, BETA_PATH, BETA_SCOPE, LEGACY_PREVIEW_SCOPE } from "./mcp-beta/config";
+import { handleMcpBetaRequest, handleMcpRequest } from "./mcp";
 import { oauthApp, SMARTTHINGS_RULES_SCOPE } from "./oauth";
 import { DYNAMIC_CLIENT_REGISTRATION_TTL_SECONDS } from "./oauth-config";
 import { readReconnectTicket } from "./reconnect-ticket-store";
@@ -47,6 +48,8 @@ app.route("/api/editor", editorApp);
 
 app.route("/action", actionApp);
 app.route("/oauth", oauthApp);
+
+app.all(BETA_PATH, c => handleMcpBetaRequest(c.req.raw, c.env));
 
 app.all("/mcp", async (c) => {
   const connectionId = await maybeConnection(c.req.raw, c.env);
@@ -295,10 +298,12 @@ const publicHandler = {
 const oauthApiHandler = {
   fetch(request, env, ctx) {
     const props = oauthAccessProps(ctx.props);
-    if (!props) {
+    if (!props || props.scopes.includes(LEGACY_PREVIEW_SCOPE)) {
       return oauthAccessDenied(request, "invalid_token");
     }
-    if (!props.scopes.includes(SMARTTHINGS_RULES_SCOPE)) {
+    const beta = new URL(request.url).pathname === BETA_PATH;
+    if (beta ? props.scopes.length !== 1 || props.scopes[0] !== BETA_SCOPE
+      : !props.scopes.includes(SMARTTHINGS_RULES_SCOPE) || props.scopes.includes(BETA_SCOPE)) {
       return oauthAccessDenied(request, "insufficient_scope");
     }
 
@@ -340,6 +345,16 @@ export const oauthProviderOptions = {
 
 export const oauthProvider = new OAuthProvider<Env>(oauthProviderOptions);
 
+const betaProvider = new OAuthProvider<Env>({
+  ...oauthProviderOptions,
+  scopesSupported: [SMARTTHINGS_RULES_SCOPE, BETA_SCOPE],
+  resourceMetadata: {
+    ...oauthProviderOptions.resourceMetadata,
+    scopes_supported: [BETA_SCOPE],
+    resource_name: "SmartThings Rules Copilot · Beta"
+  }
+});
+
 export const worker: ExportedHandler<Env> = {
   async fetch(request, env, ctx) {
     const guarded = await applyRequestGuards(request, env);
@@ -347,9 +362,21 @@ export const worker: ExportedHandler<Env> = {
       return withSensitiveResponseHeaders(request, guarded.response);
     }
     const guardedRequest = guarded.request;
+    const path = new URL(guardedRequest.url).pathname;
+    const beta = path === BETA_PATH || path === BETA_METADATA_PATH;
+    const enabled = env.MCP_BETA_ENABLED === "true";
+    // Never expose the internal static HTML, including when beta is enabled.
+    if ((beta && !enabled) || path.startsWith(BETA_PATH + "/") || path.startsWith(BETA_METADATA_PATH + "/")) {
+      return new Response(null, { status: 404, headers: { "Cache-Control": "no-store" } });
+    }
+    if (beta || (enabled && path === "/.well-known/oauth-authorization-server")) {
+      const response = await betaProvider.fetch(guardedRequest, env, ctx);
+      return withSensitiveResponseHeaders(guardedRequest, response);
+    }
 
     if (
       hasBrowserConnection(guardedRequest) &&
+      !guardedRequest.headers.has("authorization") &&
       isProtectedApiPath(new URL(guardedRequest.url).pathname)
     ) {
       const response = await app.fetch(guardedRequest, env, ctx);
@@ -371,6 +398,7 @@ function withSensitiveResponseHeaders(request: Request, response: Response): Res
     pathname === "/api/session" ||
     pathname === "/api/session/reset" ||
     pathname.startsWith("/api/smartthings/") ||
+    pathname === BETA_METADATA_PATH ||
     pathname === "/mcp" ||
     pathname.startsWith("/mcp/") ||
     pathname === "/action" ||
@@ -401,7 +429,7 @@ async function exchangeOAuthToken(
   const provider = new OAuthProvider<Env>({
     ...oauthProviderOptions,
     tokenExchangeCallback(options) {
-      const result = tokenPropsForExchange(options);
+      const result = tokenPropsForExchange(options, env.MCP_BETA_ENABLED === "true");
       if (options.grantType === "authorization_code" || options.grantType === "refresh_token") {
         authenticatedClientId = options.clientId;
       }
@@ -461,12 +489,22 @@ async function normalizeOAuthTokenType(response: Response): Promise<Response> {
 }
 
 function tokenPropsForExchange(
-  options: TokenExchangeCallbackOptions
+  options: TokenExchangeCallbackOptions,
+  betaEnabled = false
 ): { accessTokenProps: OAuthAccessProps } {
   const connectionId = connectionIdFromGrantProps(options.props);
-  if (!connectionId) {
+  const grant = options.props as { preview?: boolean; beta?: boolean } | null;
+  const beta = grant?.beta === true;
+  if (!connectionId || grant?.preview === true || (beta && !betaEnabled)) {
     throw new OAuthError("invalid_grant", {
-      description: "The authorization grant is missing its connection binding."
+      description: "The authorization grant is unavailable."
+    });
+  }
+  if (options.requestedScope.includes(LEGACY_PREVIEW_SCOPE) ||
+      beta !== options.requestedScope.includes(BETA_SCOPE) ||
+      (beta && options.requestedScope.some(scope => scope !== BETA_SCOPE))) {
+    throw new OAuthError("invalid_scope", {
+      description: "The requested scope does not match the connector."
     });
   }
   return {
@@ -571,7 +609,7 @@ function oauthAccessDenied(
       status,
       headers: {
         "Content-Type": "application/json",
-        "WWW-Authenticate": `Bearer resource_metadata="${metadataUrl}", error="${error}", scope="${SMARTTHINGS_RULES_SCOPE}"`
+        "WWW-Authenticate": `Bearer resource_metadata="${metadataUrl}", error="${error}", scope="${new URL(request.url).pathname === BETA_PATH ? BETA_SCOPE : SMARTTHINGS_RULES_SCOPE}"`
       }
     }
   );

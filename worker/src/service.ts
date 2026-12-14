@@ -1,3 +1,4 @@
+import { matchesSavedRule, returnedRuleId, ruleRecord } from "./rule-readback";
 import { SmartThingsClient } from "./smartthings";
 import { AppError, isPatRecoveryError } from "./errors";
 import { enforceSideEffectRateLimit } from "./request-security";
@@ -10,6 +11,7 @@ import {
 import {
   buildRuleJsonReferenceCheckResponse,
   scanRuleJsonReferences,
+  type RuleJsonReferenceCheckContext,
   type RuleJsonReferenceCheckInput,
   type RuleJsonReferenceCheckResponse
 } from "./rule-json-reference-check";
@@ -164,6 +166,11 @@ export class SmartThingsService {
     return client.listLocations();
   }
 
+  async listLocationModes(connectionId: string, locationId: string) {
+    const client = await this.clientFor(connectionId);
+    return client.listLocationModes(locationId);
+  }
+
   async listDevices(connectionId: string, locationId?: string, includeAppearance = false): Promise<DeviceSummary[]> {
     const client = await this.clientFor(connectionId);
     return client.listDevices(locationId, includeAppearance);
@@ -232,78 +239,9 @@ export class SmartThingsService {
       };
     }
 
-    const request = writeRequest("POST", "/rules", input.locationId, input.ruleJson);
-    const response = await client.createRule(
-      input.locationId,
-      input.ruleJson
-    );
-    if (!isSuccessfulResponse(response)) {
-      return {
-        ok: false,
-        executionStatus: "rejected_by_smartthings",
-        request,
-        response,
-        readback: null,
-        error: smartThingsRejectedError("create", response.status),
-        guidance: draftRuleJsonGuidance(
-          "SmartThings rejected the create request. Fix the JSON, then run reference check again."
-        )
-      };
-    }
-
-    const ruleId = ruleIdFromCreateResponse(response.body);
-    if (!ruleId) {
-      return {
-        ok: false,
-        executionStatus: "create_not_confirmed",
-        request,
-        response,
-        readback: null,
-        error: {
-          code: "CREATE_RULE_ID_MISSING",
-          message: "SmartThings 생성 응답에서 ruleId를 확인하지 못해 readback을 수행할 수 없습니다."
-        },
-        guidance: {
-          instructions: writeResultGuidance(
-            "The create response did not include a Rule ID, so same-PAT readback could not run.",
-            "Do not report creation because readback.confirmed is not true."
-          )
-        }
-      };
-    }
-
-    const readbackResponse = await client.getRuleDetailRaw(input.locationId, ruleId);
-    const readback = writeReadback(
-      readbackResponse,
-      isSuccessfulResponse(readbackResponse) &&
-        ruleIdFromCreateResponse(readbackResponse.body) === ruleId
-    );
-    if (!readback.confirmed) {
-      return {
-        ok: false,
-        executionStatus: "create_not_confirmed",
-        request,
-        response,
-        readback,
-        error: readbackNotConfirmedError("created Rule"),
-        guidance: {
-          instructions: writeResultGuidance(
-            "The create request returned success, but same-PAT detail readback did not confirm the Rule.",
-            "Do not report creation because readback.confirmed is false."
-          )
-        }
-      };
-    }
-
-    await incrementRulesCreatedTotal(this.env.APP_KV);
-
-    return {
-      ok: true,
-      executionStatus: "created",
-      request,
-      response,
-      readback
-    };
+    const result = await saveRule(client, input);
+    if (result.ok) await incrementRulesCreatedTotal(this.env.APP_KV);
+    return result;
   }
 
   async deleteRuleChatConfirmed(
@@ -495,71 +433,7 @@ export class SmartThingsService {
       input.ruleId
     );
     await beforeWrite?.(before);
-    const request = writeRequest(
-      "PUT",
-      `/rules/${encodeURIComponent(input.ruleId)}`,
-      input.locationId,
-      input.ruleJson
-    );
-    const response = await (beforeWrite ? client.updateRuleRaw.bind(client) : client.updateRule.bind(client))(
-      input.locationId,
-      input.ruleId,
-      input.ruleJson
-    );
-    let readbackResponse: SmartThingsRawResponse;
-    try { readbackResponse = await client.getRuleDetailRaw(input.locationId, input.ruleId); }
-    catch (error) {
-      if (!beforeWrite) throw error;
-      return { ok:false,executionStatus:"update_not_confirmed",before,request,response,readback:null,
-        error:{code:"READBACK_FAILED",message:"저장 후 같은 PAT 재조회를 완료하지 못했습니다."} };
-    }
-    const readback = writeReadback(
-      readbackResponse,
-      isSuccessfulResponse(readbackResponse) &&
-        ruleRequestMatchesReadback(input.ruleJson, readbackResponse.body)
-    );
-
-    if (!isSuccessfulResponse(response)) {
-      return {
-        ok: false,
-        executionStatus: "rejected_by_smartthings",
-        before,
-        request,
-        response,
-        readback,
-        error: smartThingsRejectedError("update", response.status),
-        guidance: draftRuleJsonGuidance(
-          "SmartThings rejected the update request. Fix the full Rule JSON, then run reference check again."
-        )
-      };
-    }
-
-    if (!readback.confirmed) {
-      return {
-        ok: false,
-        executionStatus: "update_not_confirmed",
-        before,
-        request,
-        response,
-        readback,
-        error: readbackNotConfirmedError("updated Rule"),
-        guidance: {
-          instructions: writeResultGuidance(
-            "The update request returned success, but same-PAT detail readback did not confirm the final Rule JSON.",
-            "Do not report the update because readback.confirmed is false."
-          )
-        }
-      };
-    }
-
-    return {
-      ok: true,
-      executionStatus: "updated",
-      before,
-      request,
-      response,
-      readback
-    };
+    return saveRule(client, input, { ruleId: input.ruleId, before });
   }
 
   async inspectCapabilityContext(
@@ -732,13 +606,14 @@ export class SmartThingsService {
     connectionId: string,
     locationId: string,
     includeDevices: boolean
-  ): Promise<{ locations: LocationSummary[]; devices: DeviceSummary[] }> {
+  ): Promise<RuleJsonReferenceCheckContext> {
     const client = await this.clientFor(connectionId);
-    const locations = await client.listLocations();
+    const locationRead = { complete: true };
+    const locations = await client.listLocations(locationRead);
     const locationExists = locations.some((location) => location.locationId === locationId);
-    const devices =
-      includeDevices && locationExists ? await client.listDevices(locationId) : [];
-    return { locations, devices };
+    const deviceRead = { complete: includeDevices && locationExists };
+    const devices = deviceRead.complete ? await client.listDevices(locationId, false, deviceRead) : [];
+    return { locations, devices, locationsComplete: locationRead.complete, devicesComplete: deviceRead.complete };
   }
 
   private async readAllWithPat(
@@ -923,41 +798,58 @@ function isKnownRuleStatus(status: string | undefined): status is RuleTargetStat
   return status === "Enabled" || status === "Disabled";
 }
 
-function ruleRequestMatchesReadback(
-  expected: SmartThingsRuleJson,
-  body: unknown
-): boolean {
-  return jsonSubsetMatches(ruleRecord(body), expected);
-}
-
-function jsonSubsetMatches(actual: unknown, expected: unknown): boolean {
-  if (Array.isArray(expected)) {
-    return (
-      Array.isArray(actual) &&
-      actual.length === expected.length &&
-      expected.every((item, index) => jsonSubsetMatches(actual[index], item))
-    );
+// Keep all evidence from one attempt. A later GET may show matching content
+// after a lost response, but cannot prove which client wrote it.
+async function saveRule(
+  client: SmartThingsClient,
+  { locationId, ruleJson }: CreateRuleChatConfirmedInput,
+  update?: { ruleId: string; before: RuleDetail }
+): Promise<RuleWriteResult> {
+  const operation = update ? "update" : "create";
+  const request = update
+    ? writeRequest("PUT", `/rules/${encodeURIComponent(update.ruleId)}`, locationId, ruleJson)
+    : writeRequest("POST", "/rules", locationId, ruleJson);
+  const response = await (update
+    ? client.updateRule(locationId, update.ruleId, ruleJson)
+    : client.createRule(locationId, ruleJson)
+  ).catch(() => null);
+  const accepted = response !== null && isSuccessfulResponse(response);
+  const ruleId = update?.ruleId ?? (accepted ? returnedRuleId(response.body, locationId) : null);
+  const detail = ruleId
+    ? await client.getRuleDetailRaw(locationId, ruleId).catch(() => null)
+    : null;
+  const readback = detail && writeReadback(
+    detail, accepted && isSuccessfulResponse(detail) && ruleId !== null &&
+      matchesSavedRule(ruleJson, detail.body, locationId, ruleId)
+  );
+  const evidence = { ...(update && { before: update.before }), request, response, readback };
+  if (response && response.status >= 400 && response.status < 500 && response.status !== 408) {
+    const error = smartThingsRejectedError(operation, response.status);
+    const revise = response.status === 400 || response.status === 422;
+    return {
+      ...evidence, ok: false, executionStatus: "rejected_by_smartthings", error,
+      guidance: revise
+        ? draftRuleJsonGuidance(`Inspect the rejected ${operation} response and available readback before revising.`)
+        : { instructions: writeResultGuidance(error.message, "Do not report success. Check the current Rule before any new request.") }
+    };
   }
-  if (isRecord(expected)) {
-    if (!isRecord(actual)) {
-      return false;
-    }
-    return Object.entries(expected).every(([key, value]) =>
-      jsonSubsetMatches(actual[key], value)
-    );
+  if (!readback?.confirmed) {
+    const error = !accepted
+      ? { code: "WRITE_RESPONSE_UNCERTAIN", message: "저장 요청의 성공 여부를 확인하지 못했습니다." }
+      : !ruleId
+        ? { code: "CREATE_RULE_ID_MISSING", message: "생성 응답에서 해당 장소의 Rule ID를 확인하지 못했습니다." }
+        : !detail
+          ? { code: "READBACK_FAILED", message: "저장 후 같은 PAT 재조회를 완료하지 못했습니다." }
+          : readbackNotConfirmedError("저장된 Rule의 ID와 본문");
+    return {
+      ...evidence, ok: false, executionStatus: update ? "update_not_confirmed" : "create_not_confirmed", error,
+      guidance: { instructions: writeResultGuidance(
+        error.message,
+        "Do not report success. Check current Rules and the relevant detail. Matching content alone cannot prove a lost write succeeded."
+      ) }
+    };
   }
-  return Object.is(actual, expected);
-}
-
-function ruleIdFromCreateResponse(body: unknown): string | null {
-  const rule = ruleRecord(body);
-  const id = rule.id ?? rule.ruleId;
-  return typeof id === "string" && id ? id : null;
-}
-
-function ruleRecord(body: unknown): Record<string, unknown> {
-  const bodyRecord = isRecord(body) ? body : {};
-  return isRecord(bodyRecord.rule) ? bodyRecord.rule : bodyRecord;
+  return { ...evidence, ok: true, executionStatus: update ? "updated" : "created" };
 }
 
 async function incrementRulesCreatedTotal(store: KVNamespace): Promise<void> {
@@ -969,8 +861,4 @@ async function incrementRulesCreatedTotal(store: KVNamespace): Promise<void> {
   } catch {
     // Metrics must not affect the user-facing Rule creation result.
   }
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null;
 }

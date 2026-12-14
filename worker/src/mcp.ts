@@ -24,9 +24,14 @@ import { RECONNECT_TICKET_TTL_SECONDS } from "./reconnect-ticket-store";
 import { getRuleReference, searchRuleReferences } from "./rule-references";
 import { SmartThingsService } from "./service";
 import {
+  editorDetailSchema,
+  editorDiagnosticSchema,
+  editorId,
+  editorRulesSchema,
   createRuleConfirmedSchema,
   deleteRuleConfirmedSchema,
   locationIdSchema,
+  mcpRuleStatusChangesPaused,
   optionalLocationIdSchema,
   ruleIdSchema,
   ruleJsonReferenceCheckSchema,
@@ -35,7 +40,10 @@ import {
   toolNames,
   updateRuleConfirmedSchema
 } from "./tool-contracts";
-import type { Env } from "./types";
+import type { Env, ToolGuidance } from "./types";
+import { TOOL_NAME as previewToolName } from "./mcp-beta/contract";
+import { originalBody } from "./mcp-beta/source";
+import { PreviewError, validBody } from "./mcp-beta/preview";
 import type { McpServer as McpServerInstance } from "@modelcontextprotocol/sdk/server/mcp.js";
 
 type McpServerConstructor = new (
@@ -67,11 +75,21 @@ const destructiveAnnotations = {
   openWorldHint: true
 };
 
+// The optional legacy endpoint still requires its own OAuth grant.
+export async function handleMcpBetaRequest(request: Request, env: Env): Promise<Response> {
+  if (env.MCP_BETA_ENABLED !== "true") return new Response(null, { status: 404 });
+  const { handleEditorSession } = await import("./mcp-beta/handler");
+  return handleEditorSession(request, env);
+}
+
 export async function handleMcpRequest(
   request: Request,
   env: Env,
   ctx: ExecutionContext
 ): Promise<Response> {
+  const { handleEditorSession, wantsEditorSession } = await import("./mcp-beta/handler");
+  if (await wantsEditorSession(request)) return handleEditorSession(request, env);
+
   const [{ createMcpHandler }, { McpServer }] = await Promise.all([
     import("agents/mcp"),
     import("@modelcontextprotocol/sdk/server/mcp.js")
@@ -95,12 +113,30 @@ function createServer(
     maxToolInputElements: 10000
   });
 
+  registerCopilotTools(server, env, request, connectionId);
+  return server;
+}
+
+export function registerCopilotTools(
+  server: McpServerInstance,
+  env: Env,
+  request: Request,
+  connectionId: string | null,
+  profile: "stable" | "editor" = "stable"
+) {
+  const editor = profile === "editor";
+  // MCP Apps hosts enforce visibility. Only the two read-only tools registered
+  // separately by registerRulePreview are exposed to the card.
+  const modelOnly = editor ? { _meta: { ui: { visibility: ["model"] } } } : {};
   const guarded = <Args extends unknown[]>(
     callback: (...args: Args) => Promise<McpToolResult>
   ) => async (...args: Args): Promise<McpToolResult> => {
     try {
       return await callback(...args);
     } catch (error) {
+      if (editor && error instanceof PreviewError) {
+        return { ...toolResult(error.message, { ok: false }), isError: true };
+      }
       if (error instanceof AppError) {
         return appErrorToolResult(error, request, env, connectionId);
       }
@@ -111,6 +147,7 @@ function createServer(
   server.registerTool(
     toolNames.getStatus,
     {
+      ...modelOnly,
       description: toolDescriptions.getStatus,
       inputSchema: {},
       annotations: readOnlyAnnotations
@@ -139,6 +176,7 @@ function createServer(
   server.registerTool(
     mcpOnlyToolNames.getReconnectLink,
     {
+      ...modelOnly,
       description: mcpOnlyToolDescriptions.getReconnectLink,
       inputSchema: {},
       annotations: { ...readOnlyAnnotations, idempotentHint: false, openWorldHint: false }
@@ -162,13 +200,15 @@ function createServer(
   server.registerTool(
     toolNames.listLocations,
     {
-      description: toolDescriptions.listLocations,
+      ...modelOnly,
+      description: editor ? "현재 연결에서 장소를 찾습니다. 여러 장소 중 대상이 모호하면 먼저 물어보세요." : toolDescriptions.listLocations,
       inputSchema: {},
       annotations: readOnlyAnnotations
     },
     guarded(async () => {
       const service = new SmartThingsService(env);
       const locations = await service.listLocations(requireConnection(connectionId));
+      if (editor) return toolResult("장소 목록", { locations });
       const parts = locationResultParts(locations, mcpToolNames);
       return toolResult(parts.text, {
         ok: true,
@@ -181,6 +221,7 @@ function createServer(
   server.registerTool(
     toolNames.listDevices,
     {
+      ...modelOnly,
       description: toolDescriptions.listDevices,
       inputSchema: {
         locationId: optionalLocationIdSchema
@@ -191,7 +232,7 @@ function createServer(
       const service = new SmartThingsService(env);
       const devices = await service.listDevices(requireConnection(connectionId), locationId);
       const devicesForAi = compactDevicesForAi(devices);
-      const parts = deviceListResultParts(mcpToolNames);
+      const parts = deviceListResultParts(devicesForAi.length > 0);
       return toolResult(`${devices.length}개 기기를 찾았습니다. ${parts.text}`, {
         ok: true,
         ...(parts.guidance ? { guidance: parts.guidance } : {}),
@@ -203,13 +244,17 @@ function createServer(
   server.registerTool(
     toolNames.listRules,
     {
+      ...modelOnly,
       description: toolDescriptions.listRules,
-      inputSchema: { locationId: locationIdSchema },
+      inputSchema: editor ? editorRulesSchema : { locationId: locationIdSchema },
       annotations: readOnlyAnnotations
     },
     guarded(async ({ locationId }: { locationId: string }) => {
       const service = new SmartThingsService(env);
       const rules = await service.listRules(requireConnection(connectionId), locationId);
+      if (editor) return toolResult("룰 목록", {
+        rules: rules.map(({ id, name, status }) => ({ ruleId: id, name, status }))
+      });
       const parts = rulesListResultParts();
       return toolResult(`${rules.length}개 Rule을 찾았습니다. ${parts.text}`, {
         ok: true,
@@ -222,6 +267,7 @@ function createServer(
   server.registerTool(
     toolNames.inspectCapabilityContext,
     {
+      ...modelOnly,
       description: toolDescriptions.inspectCapabilityContext,
       inputSchema: {
         locationId: inspectCapabilityContextInputSchema.shape.locationId.describe(
@@ -247,7 +293,7 @@ function createServer(
         requireConnection(connectionId),
         parsed
       );
-      const parts = capabilityContextResultParts(mcpToolNames);
+      const parts = capabilityContextResultParts(result.contexts.some(item => item.warnings.length > 0));
       return toolResult(parts.text, {
         ok: true,
         contexts: result.contexts,
@@ -259,8 +305,9 @@ function createServer(
   server.registerTool(
     toolNames.getRuleDetail,
     {
-      description: toolDescriptions.getRuleDetail,
-      inputSchema: {
+      ...modelOnly,
+      description: editor ? "기존 룰의 원본과 현재 상태를 읽습니다. 단순히 열 때는 previewRuleChange에 장소와 룰 ID만 보내세요." : toolDescriptions.getRuleDetail,
+      inputSchema: editor ? editorDetailSchema : {
         locationId: locationIdSchema,
         ruleId: ruleIdSchema
       },
@@ -273,6 +320,10 @@ function createServer(
         locationId,
         ruleId
       );
+      if (editor) {
+        const { original, status } = originalBody(rule);
+        return toolResult("저장된 룰", { locationId, ruleId, status, ruleJson: original });
+      }
       const parts = ruleDetailResultParts(rule.name);
       return toolResult(parts.text, {
         ok: true,
@@ -285,11 +336,9 @@ function createServer(
   server.registerTool(
     toolNames.checkRuleJsonReferences,
     {
-      description: toolDescriptions.checkRuleJsonReferences,
-      inputSchema: {
-        locationId: ruleJsonReferenceCheckSchema.shape.locationId,
-        ruleJson: ruleJsonReferenceCheckSchema.shape.ruleJson
-      },
+      ...modelOnly,
+      description: editor ? "제공된 JSON의 참조만 별도로 진단할 때 사용합니다. 새 룰이나 수정안은 previewRuleChange에서 이미 검사합니다." : toolDescriptions.checkRuleJsonReferences,
+      inputSchema: editor ? editorDiagnosticSchema : ruleJsonReferenceCheckSchema.shape,
       annotations: readOnlyAnnotations
     },
     guarded(async (input: {
@@ -301,11 +350,12 @@ function createServer(
         requireConnection(connectionId),
         input
       );
-      const parts = referenceCheckResultParts(check.referencesOk, mcpToolNames);
-      const { messageForUser: _messageForUser, ...checkData } = check;
+      const parts = referenceCheckResultParts(check.referencesOk, mcpToolNames, check.advice,
+        editor ? "diagnostic" : "review");
       return toolResult(parts.text, {
         ok: true,
-        ...checkData,
+        referencesOk: check.referencesOk,
+        errors: check.errors,
         ...(parts.guidance ? { guidance: parts.guidance } : {})
       });
     })
@@ -314,8 +364,12 @@ function createServer(
   server.registerTool(
     toolNames.createRuleConfirmed,
     {
+      ...modelOnly,
       description: toolDescriptions.createRuleConfirmed,
-      inputSchema: {
+      inputSchema: editor ? z.strictObject({
+        locationId: editorId,
+        ruleJson: createRuleConfirmedSchema.shape.ruleJson.extend({ name: z.string() }).refine(validBody)
+      }) : {
         locationId: createRuleConfirmedSchema.shape.locationId,
         ruleJson: createRuleConfirmedSchema.shape.ruleJson
       },
@@ -341,8 +395,12 @@ function createServer(
   server.registerTool(
     toolNames.updateRuleConfirmed,
     {
+      ...modelOnly,
       description: toolDescriptions.updateRuleConfirmed,
-      inputSchema: {
+      inputSchema: editor ? z.strictObject({
+        locationId: editorId, ruleId: editorId,
+        ruleJson: updateRuleConfirmedSchema.shape.ruleJson.extend({ name: z.string() }).refine(validBody)
+      }) : {
         locationId: updateRuleConfirmedSchema.shape.locationId,
         ruleId: updateRuleConfirmedSchema.shape.ruleId,
         ruleJson: updateRuleConfirmedSchema.shape.ruleJson
@@ -369,8 +427,11 @@ function createServer(
   server.registerTool(
     toolNames.deleteRuleConfirmed,
     {
+      ...modelOnly,
       description: toolDescriptions.deleteRuleConfirmed,
-      inputSchema: {
+      inputSchema: editor ? z.strictObject({
+        locationId: editorId, ruleId: editorId
+      }) : {
         locationId: deleteRuleConfirmedSchema.shape.locationId,
         ruleId: deleteRuleConfirmedSchema.shape.ruleId
       },
@@ -393,37 +454,45 @@ function createServer(
     })
   );
 
-  server.registerTool(
-    toolNames.setRuleStatusConfirmed,
-    {
-      description: toolDescriptions.setRuleStatusConfirmed,
-      inputSchema: {
-        locationId: setRuleStatusConfirmedSchema.shape.locationId,
-        ruleId: setRuleStatusConfirmedSchema.shape.ruleId,
-        targetStatus: setRuleStatusConfirmedSchema.shape.targetStatus
+  // Omit registration so cached clients cannot invoke the tool by name either.
+  if (!mcpRuleStatusChangesPaused) {
+    server.registerTool(
+      toolNames.setRuleStatusConfirmed,
+      {
+        ...modelOnly,
+        description: toolDescriptions.setRuleStatusConfirmed,
+        inputSchema: editor ? z.strictObject({
+          locationId: editorId, ruleId: editorId,
+          targetStatus: setRuleStatusConfirmedSchema.shape.targetStatus
+        }) : {
+          locationId: setRuleStatusConfirmedSchema.shape.locationId,
+          ruleId: setRuleStatusConfirmedSchema.shape.ruleId,
+          targetStatus: setRuleStatusConfirmedSchema.shape.targetStatus
+        },
+        annotations: destructiveAnnotations
       },
-      annotations: destructiveAnnotations
-    },
-    guarded(async (input: z.infer<typeof setRuleStatusConfirmedSchema>) => {
-      const service = new SmartThingsService(env);
-      const result = await withRuleWriteRecovery(
-        await service.setRuleStatusChatConfirmed(requireConnection(connectionId), input),
-        request,
-        env,
-        connectionId
-      );
-      const parts = setRuleStatusExecutionResultParts(result.executionStatus);
-      const response = toolResult(
-        [parts.text, result.messageForUser].filter(Boolean).join("\n\n"),
-        { ...result }
-      );
-      return result.ok ? response : { ...response, isError: true };
-    })
-  );
+      guarded(async (input: z.infer<typeof setRuleStatusConfirmedSchema>) => {
+        const service = new SmartThingsService(env);
+        const result = await withRuleWriteRecovery(
+          await service.setRuleStatusChatConfirmed(requireConnection(connectionId), input),
+          request,
+          env,
+          connectionId
+        );
+        const parts = setRuleStatusExecutionResultParts(result.executionStatus);
+        const response = toolResult(
+          [parts.text, result.messageForUser].filter(Boolean).join("\n\n"),
+          { ...result }
+        );
+        return result.ok ? response : { ...response, isError: true };
+      })
+    );
+  }
 
   server.registerTool(
     toolNames.searchRuleReferences,
     {
+      ...modelOnly,
       description: toolDescriptions.searchRuleReferences,
       inputSchema: {
         query: z.string().trim().min(1).optional(),
@@ -450,8 +519,8 @@ function createServer(
       limit?: number;
     }) => {
       const references = searchRuleReferences(filters);
-      const parts = ruleReferenceSearchResultParts();
-      return toolResult(`${references.length}개 Rule 예시 참조를 찾았습니다. ${parts.text}`, {
+      const parts = ruleReferenceSearchResultParts(references.length);
+      return toolResult(parts.text, {
         ok: true,
         ...(parts.guidance ? { guidance: parts.guidance } : {}),
         references
@@ -462,6 +531,7 @@ function createServer(
   server.registerTool(
     toolNames.getRuleReference,
     {
+      ...modelOnly,
       description: toolDescriptions.getRuleReference,
       inputSchema: { referenceId: z.string().trim().min(1) },
       annotations: { ...readOnlyAnnotations, openWorldHint: false }
@@ -487,10 +557,39 @@ function createServer(
     })
   );
 
-  return server;
+  function toolResult(text: string, structuredContent: Record<string, unknown>) {
+    if (editor && typeof structuredContent.executionStatus === "string") {
+      // The model sees this at the point where the evidence is available.
+      const report = structuredContent.request
+        ? "결과를 보고할 때 executionStatus와 동일 PAT 재조회 결과를 설명하고, 아래 request와 response 두 객체를 생략 없이 JSON 코드 블록으로 사용자에게 보여 주세요."
+        : "실제 변경 요청을 보내지 않은 이유와 조회 결과를 사용자에게 알려 주세요.";
+      text += "\n" + report;
+      if (String(structuredContent.executionStatus).endsWith("_not_confirmed")) {
+        const status = (part: unknown) => part && typeof part === "object" && "status" in part &&
+          typeof part.status === "number" ? "HTTP " + part.status : "응답 없음";
+        text += `\n쓰기 응답 ${status(structuredContent.response)} · 같은 PAT 재조회 ${status(structuredContent.readback)} · 결과 미확정`;
+        text += "\n첫 문장에서 이 요청의 결과가 미확정임을 알리세요. 추가 조회로 확인한 현재 값은 따로 설명하고 자동으로 재전송하지 마세요.";
+      }
+    }
+    if (editor && structuredContent.guidance) {
+      structuredContent = { ...structuredContent,
+        guidance: editorGuidance(structuredContent.guidance as ToolGuidance) };
+    }
+    return serializedResult(text, structuredContent);
+  }
 }
 
-function toolResult(text: string, structuredContent: Record<string, unknown>) {
+// Redirect internal drafting hints only. Never rewrite Rule JSON or execution evidence.
+function editorGuidance(guidance: ToolGuidance): ToolGuidance {
+  const check = toolNames.checkRuleJsonReferences;
+  return {
+    ...guidance,
+    instructions: guidance.instructions?.map(line => line.replaceAll(check, previewToolName)),
+    ...(guidance.next?.tool === check ? { next: { ...guidance.next, tool: previewToolName } } : {})
+  };
+}
+
+function serializedResult(text: string, structuredContent: Record<string, unknown>) {
   return {
     content: [
       {
@@ -502,7 +601,7 @@ function toolResult(text: string, structuredContent: Record<string, unknown>) {
   };
 }
 
-type McpToolResult = ReturnType<typeof toolResult> & { isError?: boolean };
+type McpToolResult = ReturnType<typeof serializedResult> & { isError?: boolean };
 
 async function patExpiredToolResult(
   request: Request,
@@ -529,7 +628,7 @@ async function appErrorToolResult(
 ): Promise<McpToolResult> {
   const body = await patRecoveryErrorBody(error, request, env, connectionId);
   return {
-    ...toolResult(body.messageForUser, { ...body }),
+    ...serializedResult(body.messageForUser, { ...body }),
     isError: true
   };
 }

@@ -1,0 +1,77 @@
+.rule-editor .command-settings {
+  overflow-wrap: anywhere;
+}
+
+.rule-editor .command-settings .command-target-fields {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.rule-editor .command-settings .editor-node-json {
+  min-width: 0;
+  margin: 0;
+  border-top: 1px solid var(--editor-line);
+}
+.rule-editor .command-settings .editor-node-json summary {
+  min-height: 36px;
+  font-size: 14px;
+}
+.rule-editor .command-settings .editor-node-json:not([open]) summary svg { transform: rotate(-90deg); }
+.rule-editor .command-settings .editor-node-json pre { white-space: pre-wrap; }
+
+.rule-editor .command-only-action {
+  color: var(--editor-ink);
+  font-size: var(--editor-text-control);
+  font-weight: 600;
+  padding: var(--editor-space-1) 0;
+}
+
+.rule-editor .command-settings .editor-edit-field > :is(input, select, button) {
+  grid-column: 2;
+}
+
+.rule-editor .command-settings .editor-edit-field > button {
+  justify-self: start;
+  white-space: normal;
+}
+
+.rule-editor .command-settings.editor-routine-form .command-add-target {
+  grid-template-columns: minmax(0, 1fr);
+  padding-top: var(--editor-space-2);
+  border-top: 1px solid var(--editor-line);
+}
+
+.rule-editor .command-settings.editor-routine-form .command-add-target > select {
+  grid-column: 1;
+}
+
+@container (max-width: 270px) {
+  .rule-editor .command-settings.editor-routine-form .editor-edit-field {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .rule-editor .command-settings.editor-routine-form .editor-edit-field > :is(input, select, button, small, .command-optional) {
+    grid-column: 1;
+  }
+}
+
+.rule-editor .command-target-list {
+  display: grid;
+  gap: var(--editor-space-1);
+  min-width: 0;
+  padding: var(--editor-space-2);
+  border-radius: var(--editor-radius-sm);
+  background: var(--editor-subtle);
+  overflow-wrap: anywhere;
+}
+
+.rule-editor .command-target-list > div {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: var(--editor-space-2);
+  font-size: var(--editor-text-control);
+}
+
+.rule-editor .command-settings .command-target-list > div > button {
+  order: 0;
+}

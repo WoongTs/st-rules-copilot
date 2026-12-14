@@ -1,0 +1,98 @@
+.rule-editor .editor-schedule-form {
+  display: grid;
+  gap: var(--editor-space-3);
+  grid-template-columns: minmax(0, 1fr);
+  container-type: inline-size;
+}
+
+.rule-editor .editor-schedule-offset {
+  display: grid;
+  grid-template-columns: 72px minmax(0, 1fr) minmax(0, 1fr) auto;
+  align-items: center;
+  gap: var(--editor-space-2);
+  font-weight: 650;
+}
+
+.rule-editor .editor-schedule-offset label {
+  font-size: var(--editor-text-helper);
+  color: var(--editor-muted);
+}
+
+.rule-editor .editor-schedule-offset--solar {
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.15fr) minmax(0, 1fr) minmax(0, .78fr);
+  gap: var(--editor-space-1);
+}
+
+.rule-editor .editor-schedule-offset :is(select, input) {
+  padding-inline: var(--editor-space-1);
+  text-align: center;
+}
+
+@container (max-width: 250px) {
+  .rule-editor .editor-schedule-offset--solar {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .rule-editor .editor-schedule-offset--interval {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto;
+  }
+  .rule-editor .editor-schedule-offset label { grid-column: 1 / -1; }
+}
+
+.rule-editor .editor-schedule-days {
+  min-width: 0;
+  margin: 0;
+  border: 0;
+  padding: 0;
+  font-size: var(--editor-text-helper);
+  font-weight: 700;
+}
+
+.rule-editor .editor-schedule-days legend {
+  padding: 0;
+  color: var(--editor-muted);
+}
+
+.rule-editor .editor-schedule-presets,
+.rule-editor .editor-schedule-week {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: var(--editor-space-1);
+  margin-top: var(--editor-space-1);
+}
+
+.rule-editor .editor-schedule-week {
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  margin-top: var(--editor-space-2);
+}
+
+.rule-editor .editor-schedule-days button {
+  min-height: var(--editor-control-height);
+  padding: 0;
+  border: 1px solid var(--editor-line);
+  border-radius: var(--editor-radius-sm);
+  background: var(--editor-panel);
+  color: var(--editor-muted);
+  font-size: 14px;
+}
+
+.rule-editor .editor-schedule-days button[aria-pressed="true"] {
+  color: var(--editor-accent-deep);
+  border-color: var(--editor-accent);
+  background: var(--editor-accent-soft);
+}
+
+.rule-editor .editor-schedule-week button {
+  min-height: 0;
+  width: min(100%, var(--editor-touch-height));
+  aspect-ratio: 1;
+  justify-self: center;
+  border-radius: 50%;
+  border-color: transparent;
+}
+
+.rule-editor .editor-schedule-week button[aria-pressed="true"] {
+  background: var(--editor-accent);
+  color: var(--editor-panel);
+}
+
+.rule-editor .editor-schedule-form .editor-validate { color: var(--editor-red); }

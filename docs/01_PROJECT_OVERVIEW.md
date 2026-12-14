@@ -58,7 +58,8 @@ Rule을 수락하거나 의도대로 실행된다는 보증이 아니다.
 - Rule 상세와 capability context 조회
 - Rule reference 검색·상세 조회와 JSON 참조 점검
 - ChatGPT·Claude Remote MCP, 기존 GPT Actions 계약 유지
-- 한 번에 Rule 한 건 생성, 전체 교체 수정, 삭제, 활성화, 비활성화
+- 한 번에 Rule 한 건 생성, 전체 교체 수정, 삭제
+- MCP에서 룰 활성화·비활성화는 일시 중단했다. 현재 상태 조회와 기존 GPT Actions의 상태 변경 계약은 유지한다.
 - 생성 성공 공개 누적 counter
 
 제외:

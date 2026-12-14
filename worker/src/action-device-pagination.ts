@@ -73,6 +73,11 @@ export function buildActionDevicePage({
     throw new Error("A single compact device exceeds the GPT Actions response budget.");
   }
 
+  // Size the inventory first. The optional index must never force another page.
+  if (!fittingResult.structuredContent.hasMore) {
+    const indexed = resultForPage(pageDevices, totalCount, false, undefined, locationId, toolNames, true);
+    if (JSON.stringify(indexed).length <= ACTION_DEVICE_RESPONSE_CHAR_BUDGET) return indexed;
+  }
   return fittingResult;
 }
 
@@ -82,7 +87,8 @@ function resultForPage(
   hasMore: boolean,
   nextCursor: number | undefined,
   locationId: string | undefined,
-  toolNames: FlowToolNames
+  toolNames: FlowToolNames,
+  includeIndex = false
 ): ToolResultEnvelope<DeviceActionStructuredContent> {
   let parts;
   if (hasMore) {
@@ -91,7 +97,7 @@ function resultForPage(
     }
     parts = deviceListContinuationResultParts(toolNames, locationId, nextCursor);
   } else {
-    parts = deviceListResultParts(toolNames);
+    parts = deviceListResultParts(includeIndex);
   }
   const text = hasMore
     ? `전체 ${totalCount}개 기기 중 ${nextCursor}개까지 조회했습니다. ${parts.text}`

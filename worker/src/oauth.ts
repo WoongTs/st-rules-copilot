@@ -6,6 +6,8 @@ import {
   type ClientInfo,
   type OAuthHelpers
 } from "@cloudflare/workers-oauth-provider";
+import { BETA_PATH, BETA_SCOPE, LEGACY_PREVIEW_SCOPE } from "./mcp-beta/config";
+import { mcpRuleStatusChangesPaused } from "./ai-instructions";
 import { randomId, sha256Base64Url } from "./crypto";
 import { buildSessionCookie, readConnectionId } from "./cookies";
 import { AppError } from "./errors";
@@ -25,7 +27,7 @@ oauthApp.get("/authorize", async (c) => {
     return authorization;
   }
   const { authRequest, client } = authorization;
-  const scopes = grantedScopes(authRequest.scope);
+  const scopes = grantedScopes(authRequest, c.req.url, c.env);
   const existingConnectionId = readConnectionId(c.req.header("Cookie") ?? undefined);
   const connectionId = existingConnectionId ?? randomId("conn");
   const pat = existingConnectionId
@@ -42,7 +44,7 @@ oauthApp.get("/authorize", async (c) => {
   }
 
   const csrfToken = randomCsrfToken();
-  const csrfRequestHash = await oauthRequestHash(c.req.url);
+  const csrfRequestHash = await oauthRequestHash(c.req.url, scopes);
   const now = Date.now();
   const csrfCreated = await c.env.CONNECTION_GATE
     .getByName(connectionId)
@@ -78,7 +80,7 @@ oauthApp.post("/continue", async (c) => {
     if (authorization instanceof Response) {
       return invalidContinuationResponse();
     }
-    grantedScopes(authorization.authRequest.scope);
+    grantedScopes(authorization.authRequest, authorizeUrl.href, c.env);
   } catch (error) {
     if (error instanceof AppError && error.status >= 500) {
       throw error;
@@ -101,10 +103,10 @@ oauthApp.post("/authorize/approve", async (c) => {
     return authorization;
   }
   const { authRequest, client } = authorization;
-  const scopes = grantedScopes(authRequest.scope);
+  const scopes = grantedScopes(authRequest, c.req.url, c.env);
   const form = await c.req.raw.formData();
   const submittedCsrf = stringFormValue(form, "csrf_token");
-  const csrfRequestHash = await oauthRequestHash(c.req.url);
+  const csrfRequestHash = await oauthRequestHash(c.req.url, scopes);
   const connectionId = readConnectionId(c.req.header("Cookie") ?? undefined);
   if (!connectionId || !(await new TokenStore(c.env).getPat(connectionId))) {
     throw new AppError(
@@ -137,19 +139,45 @@ oauthApp.post("/authorize/approve", async (c) => {
     throw new AppError("INVALID_REQUEST", 400, "OAuth 승인 여부를 선택하세요.");
   }
 
-  const { redirectTo } = await requireOAuthHelpers(c.env).completeAuthorization({
+  const oauth = requireOAuthHelpers(c.env);
+  const splitGrants = c.env.MCP_BETA_ENABLED === "true";
+  const previous = splitGrants
+    ? await grantsForSameConnector(oauth, connectionId, authRequest, scopes[0])
+    : [];
+  const { redirectTo } = await oauth.completeAuthorization({
     request: authRequest,
+    revokeExistingGrants: !splitGrants,
     userId: connectionId,
     metadata: {
       clientId: client.clientId,
       clientName: client.clientName ?? "AI client"
     },
     scope: scopes,
-    props: { connectionId }
+    props: { connectionId, ...(scopes.includes(BETA_SCOPE) ? { beta: true } : {}) }
   });
 
+  await Promise.allSettled(previous.map(id => oauth.revokeGrant(id, connectionId)));
   return c.redirect(redirectTo);
 });
+
+// The provider normally replaces every grant for a client installation.
+// A single installation may register both connectors. Rotate only its own scope.
+async function grantsForSameConnector(oauth: OAuthHelpers, connectionId: string, request: AuthRequest, scope: string) {
+  const matches: string[] = [];
+  const metadataClient = /^https:\/\//i.test(request.clientId);
+  let cursor: string | undefined;
+  do {
+    const page = await oauth.listUserGrants(connectionId, { limit: 50, cursor });
+    for (const grant of page.items) {
+      const sameConnector = grant.scope.includes(scope) ||
+        (scope === BETA_SCOPE && grant.scope.includes(LEGACY_PREVIEW_SCOPE));
+      if (grant.clientId === request.clientId && sameConnector &&
+          (!metadataClient || grant.redirectUri === request.redirectUri)) matches.push(grant.id);
+    }
+    cursor = page.cursor;
+  } while (cursor);
+  return matches;
+}
 
 function requireOAuthHelpers(env: Env): OAuthHelpers {
   if (!env.OAUTH_PROVIDER) {
@@ -303,7 +331,19 @@ async function requireClient(
   return client;
 }
 
-function grantedScopes(requestedScopes: string[]): string[] {
+function grantedScopes(request: AuthRequest, url: string, env: Env): string[] {
+  const requestedScopes = request.scope;
+  const betaUrl = new URL(BETA_PATH, url).href;
+  const resources = request.resource === undefined ? [] : [request.resource].flat();
+  if (requestedScopes.includes(BETA_SCOPE) || resources.includes(betaUrl)) {
+    if (env.MCP_BETA_ENABLED !== "true" || resources.some(r => r !== betaUrl) ||
+        requestedScopes.some(scope => scope !== BETA_SCOPE)) {
+      throw new AppError("INVALID_REQUEST", 400, "실험실 연결 주소와 권한이 바뀌었습니다. 새 베타 연결을 시작하세요.");
+    }
+    // Bind scope-only clients to the same audience as resource-aware clients.
+    request.resource = betaUrl;
+    return [BETA_SCOPE];
+  }
   const scopes = requestedScopes.length > 0
     ? [...new Set(requestedScopes)]
     : [SMARTTHINGS_RULES_SCOPE];
@@ -412,8 +452,13 @@ function consentHtml(
       <h1>연결 승인</h1>
       <p class="client"><strong>${escapeHtml(clientName)}</strong>에서 다음 권한을 요청했습니다.</p>
       <div class="scope">
+        ${scopes.includes(BETA_SCOPE) ? `
+        <strong>실험실 · Rules 베타 조회 및 관리</strong>
+        <p>연결한 SmartThings의 장소, 기기와 상태, 룰의 이름·ID·본문 및 편집 내용이 AI 서비스에 전달될 수 있습니다. 요청 권한에는 룰 생성·수정·삭제와 활성화·비활성화가 포함됩니다.</p>
+        <p>카드에서 편집을 완료하면 변경 내역이 대화로 전달됩니다. AI는 최종 내용과 대상을 보여주고 채팅에서 명시적으로 승인받은 뒤에만 적용하도록 안내받습니다. 서버가 외부 대화의 실제 승인 여부를 직접 확인할 수는 없습니다.</p>` : `
         <strong>SmartThings Rules 조회 및 관리</strong>
-        <p>SmartThings 위치·기기·Rules를 조회하고 Rules를 생성·수정·삭제하거나 활성·비활성 상태를 변경할 수 있습니다. 공식 GPT/Claude 지침은 최종 변경 내용과 대상을 보여주고 사용자의 명시적 확인을 받은 뒤 write 도구를 호출하도록 요구합니다. 서버는 외부 AI 채팅에서 실제 확인이 있었는지를 독립적으로 검증하지 않습니다.</p>
+        <p>요청 권한에는 SmartThings 위치·기기·룰 조회, 룰 생성·수정·삭제와 활성화·비활성화가 포함됩니다. 공식 GPT/Claude 지침은 최종 변경 내용과 대상을 보여주고 사용자의 명시적 확인을 받은 뒤 write 도구를 호출하도록 요구합니다. 서버는 외부 AI 채팅에서 실제 확인이 있었는지를 독립적으로 검증하지 않습니다.</p>`}
+        ${mcpRuleStatusChangesPaused ? "<p>MCP에서는 룰 활성화·비활성화를 일시 중단했습니다. 현재 상태는 조회할 수 있습니다.</p>" : ""}
         <code>${escapeHtml(scopes.join(" "))}</code>
       </div>
       <form method="post" action="${escapeHtml(action.toString())}">
@@ -488,10 +533,11 @@ function stringFormValue(form: FormData, name: string): string {
   return typeof value === "string" ? value : "";
 }
 
-async function oauthRequestHash(requestUrl: string): Promise<string> {
+async function oauthRequestHash(requestUrl: string, scopes: string[]): Promise<string> {
   const url = new URL(requestUrl);
   url.searchParams.delete("approve");
-  return sha256Base64Url(url.search);
+  // A resource-only request can have the same URL as an old, read-only consent page.
+  return sha256Base64Url(scopes.includes(BETA_SCOPE) ? BETA_SCOPE + ":" + url.search : url.search);
 }
 
 function escapeHtml(value: string): string {

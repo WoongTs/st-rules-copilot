@@ -7,6 +7,7 @@ import { enforceSideEffectRateLimit } from "../request-security";
 import { TokenStore } from "../token-store";
 import { sha256Base64Url } from "../crypto";
 import type { Env } from "../types";
+import { editorModes } from "./modes";
 
 export const editorApp = new Hono<{ Bindings: Env }>();
 editorApp.use("*", async (c, next) => {
@@ -25,6 +26,7 @@ editorApp.get("/session", async c => {
     credential:pat ? await sha256Base64Url(identity + pat.expiresAt) : null});
 });
 editorApp.get("/devices", c => editorInventory(c.req.raw,c.env));
+editorApp.get("/modes", c => editorModes(c.req.raw,c.env));
 editorApp.get("/rules", c => editorInventory(c.req.raw,c.env));
 editorApp.get("/capability-context", c => capabilityContext(c.req.raw,c.env));
 editorApp.post("/reviews", c => reviewRequest(c.req.raw,c.env));

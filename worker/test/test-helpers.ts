@@ -217,7 +217,8 @@ export function connectionIdFromCookie(cookie: string): string {
 
 export async function issueOAuthAccessToken(
   cookie: string,
-  env: Env
+  env: Env,
+  grant: { scope?: string; resource?: string } = {}
 ): Promise<string> {
   const registered = await workerRequest(
     "/oauth/register",
@@ -245,7 +246,8 @@ export async function issueOAuthAccessToken(
   authorizeUrl.searchParams.set("response_type", "code");
   authorizeUrl.searchParams.set("client_id", client.client_id);
   authorizeUrl.searchParams.set("redirect_uri", "https://client.example/callback");
-  authorizeUrl.searchParams.set("scope", "smartthings:rules");
+  authorizeUrl.searchParams.set("scope", grant.scope ?? "smartthings:rules");
+  if (grant.resource) authorizeUrl.searchParams.set("resource", grant.resource);
   authorizeUrl.searchParams.set("code_challenge", codeChallenge);
   authorizeUrl.searchParams.set("code_challenge_method", "S256");
 

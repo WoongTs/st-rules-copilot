@@ -10,6 +10,7 @@
       "@cloudflare/vitest-plugin/types"
     ],
     "noEmit": true,
+    "allowImportingTsExtensions": true,
     "allowSyntheticDefaultImports": true,
     "forceConsistentCasingInFileNames": true
   },

@@ -26,9 +26,10 @@ SmartThings Rules Copilot은 사용자의 SmartThings PAT로 Locations, Devices,
    https://st-rules-copilot.woongts.workers.dev/mcp
    ```
 
-3. 새 대화에서 연결한 도구를 선택하고 “연결 상태와 기기 목록을 확인해 줘”로 시작합니다.
+3. ChatGPT는 새 대화에서 @로 등록한 플러그인을 선택하세요. Claude는 새 대화에서 바로
+   “연결 상태와 기기 목록을 확인해 줘”라고 요청할 수 있습니다.
 4. 원하는 자동화를 설명한 뒤 AI가 보여주는 최종 Rule과 대상을 검토합니다.
-   생성·수정·삭제·활성화·비활성화는 같은 채팅에서 명시적으로 확인한 뒤 진행합니다.
+   생성·수정·삭제는 같은 채팅에서 명시적으로 확인한 뒤 진행합니다.
 
 PAT가 만료되면 기존 AI 연결이 안내하는 복구 링크에서 새 PAT를 등록하세요.
 자세한 등록 순서는 [ChatGPT 연결 안내](docs/07_GPT_UX.md#mcp-사용자-흐름)와
@@ -41,8 +42,9 @@ PAT가 만료되면 기존 AI 연결이 안내하는 복구 링크에서 새 PAT
 - 웹앱에서 SmartThings PAT 연결, 해제, 초기화
 - Locations, Devices, Rules 및 Rule 상세 조회
 - Rule reference 검색과 초안 JSON의 location/device/component/capability 참조 점검
-- Remote MCP로 13개 조회·관리 도구와 연결 복구용 `getReconnectLink` 제공
-- 채팅 확인 기반 Rule 생성, 전체 교체 수정, 삭제, 활성화, 비활성화
+- Remote MCP로 12개 조회·관리 도구와 연결 복구용 `getReconnectLink` 제공
+- 채팅 확인 기반 Rule 생성, 전체 교체 수정, 삭제
+- MCP에서 룰 활성화·비활성화는 일시 중단했습니다. 현재 상태는 조회할 수 있습니다.
 - 실제 SmartThings 요청·응답과 같은 PAT의 재조회 결과 보고
 - GPT/Claude 연결 복구용 일회성 reconnect URL
 
@@ -155,12 +157,10 @@ Worker, KV namespace, Durable Object를 배포하며 사용량, 할당량, 요�
 
 5. 사용할 AI 클라이언트를 연결합니다.
 
-   - Claude에서는 connector URL로 `https://<worker-domain>/mcp`를
-     사용합니다. 자세한 절차는 [Claude 연결 UX](docs/06_CLAUDE_UX.md)를 참고하세요.
-   - ChatGPT에서는 Plugins → ＋ → Add custom MCP server에서
-     `https://<worker-domain>/mcp`를 입력하고 OAuth로 연결합니다.
-     설치 후 새 대화에서 @로 선택하세요. 자세한 연결 절차는
-     [ChatGPT 연결 UX](docs/07_GPT_UX.md)를 참고하세요.
+   - [Claude 플러그인](https://claude.ai/plugins)에서 추가 → 커스텀 커넥터 추가를 선택합니다.
+     서버 URL에 `https://<worker-domain>/mcp`를 입력하고 [Claude 연결 안내](docs/06_CLAUDE_UX.md)를 따르세요.
+   - [ChatGPT 플러그인](https://chatgpt.com/plugins)에서 추가 → 사용자 지정 MCP 서버 추가를 선택합니다.
+     이름과 `https://<worker-domain>/mcp`를 입력하고 [ChatGPT 연결 안내](docs/07_GPT_UX.md)를 따르세요.
 
 ### 문서
 
@@ -213,11 +213,11 @@ ChatGPT or Claude.
    https://st-rules-copilot.woongts.workers.dev/mcp
    ```
 
-3. Select the connected tool in a new conversation and ask it to check your
-   connection status and list your devices.
+3. In ChatGPT, type @ in a new conversation and select your plugin. In Claude,
+   start a new conversation. Ask the assistant to check your connection and list your devices.
 4. Describe the automation you want, then review the final Rule and targets shown
    by the AI. Explicitly confirm in the same chat before creating, updating,
-   deleting, enabling, or disabling a Rule.
+   or deleting a Rule.
 
 When your PAT expires, use the recovery link provided by your existing AI
 connection to register a new PAT. See the detailed
@@ -232,9 +232,10 @@ The legacy GPTs connection will end when GPTs support ends.
 - Read Locations, Devices, Rules, and Rule details
 - Search Rule references and check location/device/component/capability references
   in draft Rule JSON
-- Use 13 read and management tools over Remote MCP, plus `getReconnectLink` for
+- Use 12 read and management tools over Remote MCP, plus `getReconnectLink` for
   connection recovery
-- Create, fully replace, delete, enable, and disable Rules after chat confirmation
+- Create, fully replace, and delete Rules after chat confirmation
+- You can check current Rule status. Enabling and disabling Rules through MCP is temporarily paused.
 - Inspect the actual SmartThings request, response, and readback using the same PAT
 - Recover ChatGPT or Claude connections through a single-use reconnect URL
 
@@ -352,11 +353,12 @@ including its usage, quotas, and billing. Complete the local setup above first.
 
 5. Connect your AI client:
 
-   - In Claude, use `https://<worker-domain>/mcp` as the connector URL.
+   - In [Claude Plugins](https://claude.ai/plugins), select Add → Add custom connector.
+     Enter `https://<worker-domain>/mcp`, keep the detected OAuth settings, and approve the connection.
      See the [Claude connection guide](docs/06_CLAUDE_UX.md).
-   - In ChatGPT on the web, go to Plugins → ＋ → Add custom MCP server,
-     enter `https://<worker-domain>/mcp`, and connect with OAuth.
-     Install the plugin, then select it with @ in a new conversation.
+   - In [ChatGPT Plugins](https://chatgpt.com/plugins), select Add → Add custom MCP server.
+     Enter a name and `https://<worker-domain>/mcp`. Keep OAuth selected, create the plugin,
+     continue to the approval screen, then select the plugin with @ in a new conversation.
      See the [ChatGPT connection guide](docs/07_GPT_UX.md).
 
 ### Documentation

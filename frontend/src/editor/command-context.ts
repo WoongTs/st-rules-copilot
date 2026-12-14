@@ -1,5 +1,4 @@
 import type { CapabilityContext } from "../../../worker/src/capability-context";
-import type { RuleReader } from "./api";
 
 export interface ContextTarget {
   locationId: string;
@@ -10,8 +9,10 @@ export interface ContextTarget {
   purpose?: "condition" | "command";
 }
 
+export type ReadContext = (target: ContextTarget, statusOnly: boolean, signal: AbortSignal) => Promise<CapabilityContext>;
+
 // One pool per mounted location/session. Each opened form has its own AbortSignal.
-export function createContextPool(read: RuleReader["context"]) {
+export function createContextPool(read: ReadContext) {
   let revision = 0;
   const listeners = new Set<() => void>();
   const metadata = new Map<string, { until: number; data: CapabilityContext }>();

@@ -4,6 +4,7 @@ import {
   buildActionDevicePage
 } from "../src/action-device-pagination";
 import { compactDevicesForAi, type CompactDeviceSummary } from "../src/device-output";
+import { RULE_REFERENCE_CATALOG, ruleReferenceIndex, getRuleReference } from "../src/rule-references";
 import type { FlowToolNames } from "../src/flow-guidance";
 import type { DeviceSummary } from "../src/types";
 
@@ -84,6 +85,7 @@ describe("GPT Actions device pagination", () => {
         break;
       }
 
+      expect(page.guidance?.instructions?.some(x => x.startsWith("Example: "))).toBe(false);
       expect(page.nextCursor).toBeGreaterThan(cursor);
       expect(page.guidance?.next).toMatchObject({
         step: "list_devices",
@@ -115,7 +117,29 @@ describe("GPT Actions device pagination", () => {
         hasMore: false
       });
       expect(result.structuredContent.nextCursor).toBeUndefined();
+      expect(JSON.stringify(result)).not.toContain("Example: ");
     }
+  });
+
+  it("includes only public IDs and one-line summaries and drops the whole index before splitting inventory", () => {
+    const page = (length: number) => buildActionDevicePage({
+      devices: [{ ...compactDevice(0), label: "x".repeat(length) }], cursor: 0, toolNames
+    });
+    const first = page(0);
+    const lines = first.structuredContent.guidance?.instructions?.filter(x => x.startsWith("Example: "));
+    expect(lines).toEqual(ruleReferenceIndex);
+    expect(new Set(RULE_REFERENCE_CATALOG.map(r => r.id)).size).toBe(RULE_REFERENCE_CATALOG.length);
+    RULE_REFERENCE_CATALOG.forEach(({id, summary}, i) => {
+      expect(lines?.[i]).toBe(`Example: ${id} — ${summary.replace(/\s+/gu, " ").trim()}`);
+      expect(getRuleReference(id)?.id).toBe(id);
+    });
+    const room = ACTION_DEVICE_RESPONSE_CHAR_BUDGET - JSON.stringify(first).length;
+    expect(JSON.stringify(page(room)).length).toBe(ACTION_DEVICE_RESPONSE_CHAR_BUDGET);
+    const over = page(room + 1);
+    expect(JSON.stringify(over)).not.toContain("Example: ");
+    expect(over.structuredContent.hasMore).toBe(false);
+    expect(over.structuredContent.devices).toHaveLength(1);
+    expect(JSON.stringify(over).length).toBeLessThan(ACTION_DEVICE_RESPONSE_CHAR_BUDGET);
   });
 
   it("fails instead of repeating a cursor when one device exceeds the budget", () => {

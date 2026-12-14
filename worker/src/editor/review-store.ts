@@ -1,6 +1,7 @@
 import { DurableObject } from "cloudflare:workers";
 import { z } from "zod";
 import { SmartThingsService } from "../service";
+import { matchesSavedRule } from "../rule-readback";
 import { TokenStore } from "../token-store";
 import { AppError, toErrorBody } from "../errors";
 import { ruleJsonSchema } from "../tool-contracts";
@@ -126,14 +127,6 @@ export class RuleReviews extends DurableObject<ReviewEnv> {
           if (current.state !== "applying") throw invalid("이 검토는 더 이상 적용할 수 없습니다.");
           sending = true;
         });
-      if (review.result.ok) {
-        const body=review.result.readback?.body as Record<string,unknown> | null;
-        const current=(body?.rule ?? body) as RuleJson | null;
-        if (!current || current.id!==review.ruleId || stableJson(ruleRequest(current))!==stableJson(review.ruleJson)) {
-          review.result.ok=false;review.result.executionStatus="update_not_confirmed";
-          if(review.result.readback) review.result.readback.confirmed=false;
-        }
-      }
       review.state = review.result.ok ? "updated" : review.result.executionStatus === "rejected_by_smartthings" && (review.result.response?.status ?? 500) < 500 ? "rejected" : "uncertain";
       review.message = review.state === "updated" ? "실제 룰에 저장했고 같은 PAT로 반영을 확인했습니다." : review.state === "rejected" ? "SmartThings가 변경을 거부했습니다. 초안을 확인하고 다시 검토하세요." : "저장 결과를 확정하지 못했습니다. 다시 전송하지 말고 현재 상태를 확인하세요.";
     } catch (error) {
@@ -155,7 +148,7 @@ export class RuleReviews extends DurableObject<ReviewEnv> {
     try {
       const current = await new SmartThingsService(this.env).getRuleDetail(connection,review.locationId,review.ruleId) as RuleJson;
       review.currentRule = current;
-      if (current.id === review.ruleId && current.locationId === review.locationId && stableJson(ruleRequest(current)) === stableJson(review.ruleJson)) {
+      if (matchesSavedRule(review.ruleJson, current, review.locationId, review.ruleId)) {
         review.state = "reconciled";
         review.message = "현재 룰이 검토한 변경안과 일치합니다. 이전 요청의 성공 여부는 확정할 수 없지만 재전송하지 않아도 됩니다.";
       } else review.message = "현재 룰이 변경안과 다릅니다. 자동 재전송하지 않았습니다. 원본과 초안을 비교하세요.";

@@ -52,7 +52,7 @@ client ID, `client_secret_post`, exact OpenAI callback이 운영 설정과 일�
 누락이나 불일치 시 승인을 중단하며 사용자 요청 중 등록을 수정하지 않는다. callback
 변경은 운영자가 등록과 배포 설정에 함께 반영한다.
 
-- scope: `smartthings:rules`
+- 정식 scope는 `smartthings:rules`다. 베타는 `smartthings:rules:beta`만 허용한다.
 - access token: 1시간
 - refresh token과 grant: 최대 30일
 - MCP 동적 등록(DCR): 최초 1년, 성공한 승인 코드 또는 refresh token 교환마다 1년 연장
@@ -76,6 +76,14 @@ PAT 입력을 위해 중단된 승인 요청은 10분짜리 OAuth continuation�
 `POST /oauth/continue`의 form body로만 받는다. 재개 시 요청을 다시 검증하고 동의 화면을
 표시한다. continuation 재사용 자체는 grant를 만들지 않으며, 최종 승인은 기존 CSRF
 nonce를 소비해야 한다. 쿠키가 없거나 다른 connection이면 재개를 거부한다.
+
+### MCP Apps 편집기
+
+정식 `/mcp` 편집기는 같은 연결의 사용자 PAT와 기존 OAuth 범위를 사용한다. 기존 베타 경로를 켠 경우에만 별도 동의가 필요하다. 과거 조회 전용 `smartthings:rules:preview` 토큰과 갱신 요청, 대기 중이던 승인 화면과 세션으로 베타 관리 권한을 얻을 수 없다. 조회 전용 베타 사용자는 관리 권한에 다시 동의한다. 클라이언트가 같아도 다른 범위의 연결을 유지한다. 베타 범위는 베타 리소스에 묶고 정식 MCP와 Actions에서는 거부한다. 연결 종료·만료와 무관하게 각 도구에서 PAT를 다시 확인한다. 카드와 모델의 도구 노출은 호스트가 구분한다. 카드에는 쓰기 구현을 넣지 않는다. 서버에서 유효한 OAuth 요청만으로 외부 채팅에서 사용자가 승인했는지, 모델과 카드 중 어디서 호출했는지 판별할 수 없다. 채팅 승인을 요구하는 지침과 실제 쓰기 도구의 노출 범위를 함께 적용한다.
+
+연결별로 세션 ID 해시, 카드 지원 여부와 초기화 상태, 만료 시각만 보관한다. 수명은 최대 1시간이며 세션 종료와 연결 초기화 시 삭제한다. 서버에 카드 초안을 따로 보관하지 않는다. 장소·기기·상태·룰 정보와 편집 내용은 AI 서비스에 전달될 수 있다. 호스트의 대화 기록 및 보관 정책은 별도로 적용된다.
+
+카드는 [MCP Apps 리소스 정책](https://apps.extensions.modelcontextprotocol.io/api/interfaces/app.McpUiResourceCsp.html)에 따라 `connectDomains`를 비워 두고 `resourceDomains`에는 `https://app-asset.samsungiotcloud.com` 한 곳만 지정한다. HTML에서도 삼성의 공개 아이콘 경로로 이미지 요청을 제한하고 외부 스크립트와 스타일은 허용하지 않는다. 기기에서 받은 값은 고정 목록을 조회하는 데만 쓰며 URL에 삽입하지 않는다. 익명 이미지 요청에 참조 페이지를 보내지 않는다. 삼성 이미지 서버에는 요청 IP 주소와 그림 종류가 보일 수 있다. 이미지가 없어도 카드 편집과 검사에는 영향이 없다.
 
 ## Reconnect ticket
 

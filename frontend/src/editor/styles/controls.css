@@ -184,6 +184,9 @@
   line-height: 1;
 }
 
+.rule-editor .editor-icon-loading > * { grid-area: 1 / 1; }
+.rule-editor .editor-icon-loading > img { opacity: 0; }
+
 .rule-editor .editor-icon-well > svg {
   display: block;
   width: var(--editor-icon-utility-size);
@@ -360,18 +363,28 @@
   max-width: 100%;
   min-width: 0;
   min-height: var(--editor-touch-height);
-  padding: 4px var(--editor-space-2);
+  padding: 4px;
   border: 1px solid transparent;
   border-radius: var(--editor-radius-sm);
-  background: var(--editor-subtle);
-  color: var(--editor-ink);
+  background: transparent;
+  color: var(--editor-accent-deep);
   font-size: var(--editor-text-control);
-  font-weight: 600;
+  font-weight: 680;
   line-height: 1.35;
   text-align: left;
   overflow-wrap: anywhere;
 }
 .rule-editor .editor-direct-value > svg { flex: 0 0 15px; }
+.rule-editor .editor-field-settings {
+  align-self: center;
+  justify-content: center;
+  flex: 0 0 34px;
+  min-height: 34px;
+  color: var(--editor-accent-deep);
+}
+.rule-editor .editor-direct-value:is(:hover, :focus-visible) {
+  background: var(--editor-accent-faint);
+}
 .rule-editor .editor-direct-value[aria-expanded="true"] {
   border-color: var(--editor-accent);
   background: var(--editor-panel);
@@ -382,7 +395,7 @@
     animation: none;
   }
 
-  .rule-editor .editor-button, .rule-editor .editor-icon-button, .rule-editor .flow-chevron, .rule-editor .command-detail-toggle > svg {
+  .rule-editor .editor-button, .rule-editor .editor-icon-button, .rule-editor .flow-chevron {
     transition: none;
   }
 }

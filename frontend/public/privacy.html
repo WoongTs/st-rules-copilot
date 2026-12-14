@@ -220,7 +220,7 @@
         <header>
           <p class="eyebrow">SmartThings Rules Copilot</p>
           <h1>개인정보 처리방침</h1>
-          <p class="update-date">시행일자: 2026년 12월 12일</p>
+          <p class="update-date">시행일자: 2026년 12월 14일</p>
         </header>
 
         <p>
@@ -273,6 +273,8 @@
               <td>
                 연동 기기의 이름, ID, 배치된 방 이름, 사용 가능한 기능(Capabilities) 및 기존 Rule 정보는
                 세션 동작 중 처리합니다. 실험실 검토에 포함된 Rule과 대상 정보는 아래의 제한된 기간 동안 보관합니다.
+                웹 편집기와 채팅 카드는 기기 아이콘을 표시할 때 삼성의 이미지 서버에 직접 요청할 수 있습니다.
+                이때 서버는 요청 IP 주소와 아이콘 종류를 볼 수 있습니다. 아이콘 요청에 기기 이름이나 ID, 룰 본문, 인증 정보를 넣지 않습니다.
               </td>
             </tr>
           </tbody>
@@ -312,6 +314,10 @@
           외부 AI 채팅에서 실제 확인이 있었는지는 독립적으로 검증하지 않습니다. 호출 뒤에는 요청, 응답, 재조회 결과를 대화창에 반환합니다.
         </p>
 
+        <h2>대화형 룰 편집기</h2>
+        <p>MCP를 연결하면 장소·기기·룰 이름과 식별자, 기기 상태, 원본과 편집 초안이 AI 서비스에 전달될 수 있습니다. 카드에서 편집을 완료하면 검사한 변경 내용이 대화로 전달됩니다. 카드는 직접 저장하지 않습니다. 이 연결에는 룰 생성·수정·삭제와 활성화·비활성화 권한이 있습니다. 현재 MCP에서 룰 활성화·비활성화 기능을 일시 중단했습니다. AI는 채팅에서 최종 변경을 보여 주고 명시적 승인을 받은 뒤에만 적용하도록 안내받으며, 서버가 실제 대화의 승인 여부를 직접 확인할 수는 없습니다. AI 서비스의 대화 보관 정책은 별도로 적용됩니다.</p>
+        <p>이 서비스는 카드 초안을 따로 보관하지 않습니다. 카드 표시를 위해 세션 식별자의 해시, 카드 지원 여부, 초기화 상태와 만료 시각을 최대 1시간 보관합니다. 세션을 종료하거나 연결을 초기화하면 해당 기록을 삭제합니다.</p>
+
         <h2>실험실 룰 편집 데이터</h2>
         <p>실험실은 기존 룰의 변경 내용과 기존·최종 전체 JSON을 보여주며, 사용자가 적용을 누른 검토본만 실제 룰에 저장합니다. AI 도구의 채팅 확인 정책은 그대로 유지됩니다.</p>
         <p>편집 초안과 입력값은 현재 탭 메모리에만 유지되어 새로고침·탭 닫기로 사라질 수 있습니다. 검토 시 원본·최종 Rule, 대상 식별 정보, 적용 요청·응답·재조회 결과를 연결별 서버 저장소에 최대 10분 보관합니다. PAT 재등록·연결 해제·초기화 시 검토 데이터를 삭제합니다. 결과 복구용 불투명 검토 ID만 sessionStorage에 보관하며 PAT나 Rule 본문은 브라우저 저장소에 저장하지 않습니다.</p>
@@ -328,7 +334,7 @@
         <header>
           <p class="eyebrow">SmartThings Rules Copilot</p>
           <h1>Privacy Policy</h1>
-          <p class="update-date">Effective Date: December 12, 2026</p>
+          <p class="update-date">Effective Date: December 14, 2026</p>
         </header>
 
         <p>
@@ -381,6 +387,9 @@
               <td>
                 Device names, room configurations, capabilities, and existing automation rules are parsed temporarily
                 during active sessions. Rules and target metadata included in a Labs review follow the limited retention described below.
+                The web editor and chat cards may request device icons directly from Samsung's image servers.
+                Those servers can see the requesting IP address and the icon type. Icon requests do not include device names
+                or IDs, rule content, or credentials.
               </td>
             </tr>
           </tbody>
@@ -419,6 +428,10 @@
           The server validates authentication, input schemas, rate limits, SmartThings responses, and same-PAT readbacks, but it cannot independently verify that confirmation occurred in an external AI chat.
           After a call, the request, API response, and subsequent verification readback are reported back into the chat.
         </p>
+
+        <h2>In-chat Rule Editor</h2>
+        <p>An MCP connection may share location, device and rule names and identifiers, device state, original rules and drafts with your AI service. Finishing a card edit sends the checked changes to the conversation. The card does not save to SmartThings. The requested permissions include creating, updating, deleting, enabling and disabling rules. Enabling and disabling rules is temporarily paused on MCP. The AI is instructed to show the final change and obtain explicit approval in chat before applying it. The server cannot independently verify approval in an external conversation. Your AI service’s conversation retention policy applies separately.</p>
+        <p>This service does not keep a separate copy of the card draft. It retains a hash of the session ID, card support, initialization status and expiration time for up to one hour to display the card. Ending the session or resetting the connection deletes this record.</p>
 
         <h2>Labs Rule Editor Data</h2>
         <p>Labs shows the changes and the full existing and final Rule JSON. An existing rule is updated only when you click Apply for that review. AI tools retain their separate in-chat confirmation policy.</p>

@@ -1,3 +1,6 @@
+import { actionKeys, readBranch } from "../../../worker/src/rule-structure.ts";
+import { attributeLabel, booleanLabel, commandLabel, componentLabel, scheduleLabels, sequenceLabels, triggerLabel, visibleSequence } from "./command-labels.ts";
+import { decodeOperand } from "./operand.ts";
 import {
   DURATION_UNIT_LABELS, type JsonValue, type RuleJson, type RulePath,
   type RuleCard, type RuleCondition, type RuleDuration, type RuleProjection,
@@ -20,8 +23,22 @@ const object = (v: JsonValue | undefined): v is RuleJson => v !== null && typeof
 const own = (v: RuleJson, k: string): JsonValue | undefined => Object.hasOwn(v, k) ? v[k] : undefined;
 const json = (v: JsonValue | undefined) => JSON.stringify(v) ?? "없음";
 
-import { attributeLabel, commandLabel } from "./command-labels.ts";
-import { decodeOperand } from "./command-input.ts";
+function scheduleTitle(data: RuleJson) {
+  if ((data.interval !== undefined) === (data.specific !== undefined)) return "일정 확인 필요";
+  if (data.interval !== undefined) return scheduleLabels.interval;
+  if (object(data.specific) && data.specific.year !== undefined && data.specific.month !== undefined && data.specific.day !== undefined) {
+    return "지정 날짜와 시각";
+  }
+  return scheduleLabels.specific;
+}
+
+function aggregationLabel(value: JsonValue) {
+  const names: Record<string, string> = {
+    All: "모두 충족", Any: "하나 이상 충족", Sum: "합계", Average: "평균", Min: "최솟값", Max: "최댓값",
+  };
+  const label = typeof value === "string" ? (Object.hasOwn(names, value) ? names[value] : value) : json(value);
+  return `여러 값 처리 방식 · ${label}`;
+}
 
 class Reader {
   issues: RecognitionIssue[] = [];
@@ -38,14 +55,14 @@ class Reader {
   fields(data: RuleJson, path: RulePath, consumed: readonly string[], metadata = META) {
     for (const key of Object.keys(data)) {
       if (!consumed.includes(key) && !metadata.includes(key)) {
-        this.issue([...path, key], "unhandled", "일부만 인식 · 이 필드는 원문으로 확인하세요.");
+        this.issue([...path, key], "unhandled", "일부 항목 확인 필요 · 원문을 확인하세요.");
       }
     }
   }
 
   sequence(value: JsonValue | undefined, path: RulePath, parallel?: JsonValue): string | undefined {
-    if (value === "Serial" || (value === undefined && parallel === false)) return "순차 실행";
-    if (value === "Parallel" || (value === undefined && parallel === true)) return "병렬 실행";
+    if (value === "Serial" || (value === undefined && parallel === false)) return sequenceLabels.Serial;
+    if (value === "Parallel" || (value === undefined && parallel === true)) return sequenceLabels.Parallel;
     if (value !== undefined || (parallel !== undefined && typeof parallel !== "boolean")) {
       this.issue(path, "shape", "실행 순서 값을 확인하세요.");
       return "실행 순서 원문 확인";
@@ -79,8 +96,8 @@ class Reader {
     const p = [...path, key];
     if (key === "integer" && typeof value === "number" && Number.isSafeInteger(value)) return String(value);
     if (key === "decimal" && typeof value === "number" && Number.isFinite(value)) return String(value);
-    if (key === "string" && typeof value === "string") return json(value);
-    if (key === "boolean" && typeof value === "boolean") return value ? "참" : "거짓";
+    if (key === "string" && typeof value === "string") return value === "" ? "빈 값" : json(value);
+    if (key === "boolean" && typeof value === "boolean") return booleanLabel(value);
     if (!object(value)) return;
     if (key === "device" || key === "location") {
       this.fields(value, p, key === "device"
@@ -92,13 +109,14 @@ class Reader {
         const devices = this.devices(value.devices);
         if (!devices || typeof value.capability !== "string") return;
         const attribute = attributeLabel(value.capability,value.attribute) ?? `${value.capability}.${value.attribute}`;
-        const component = value.component !== undefined && value.component !== "main" ? ` · ${json(value.component).replace(/^"|"$/g, "")}` : "";
+        const component = value.component !== undefined && value.component !== "main"
+          ? ` · ${typeof value.component === "string" ? componentLabel(value.component) : json(value.component)}` : "";
         label = `${devices}${component} · ${attribute}`;
         if (value.path !== undefined) label += ` · ${json(value.path).replace(/^"|"$/g, "")}`;
-        if (value.aggregation !== undefined) label += ` · 집계 ${json(value.aggregation)}`;
-      } else label = `장소 ${value.locationId === undefined ? "현재 위치" : json(value.locationId)} · ${value.attribute}`;
+        if (value.aggregation !== undefined) label += ` · ${aggregationLabel(value.aggregation)}`;
+      } else label = `${value.locationId === undefined ? "현재 장소" : `장소 ${json(value.locationId)}`} · ${value.attribute}`;
       if (value.trigger !== undefined) {
-        label += ` (trigger: ${typeof value.trigger === "string" ? value.trigger : json(value.trigger)})`;
+        label += ` (${typeof value.trigger === "string" ? triggerLabel(value.trigger) : json(value.trigger)})`;
         if (!["Auto", "Always", "Never"].includes(String(value.trigger))) this.issue([...p, "trigger"], "shape", "알 수 없는 트리거 값입니다.");
       }
       return label;
@@ -120,7 +138,7 @@ class Reader {
         if (text === undefined) this.issue([...p, "operands", i], "shape", "배열 값을 해석하지 못했습니다.");
         return text ?? json(v);
       });
-      return `[${entries.join(", ")}]${value.aggregation !== undefined ? ` · 집계 ${json(value.aggregation)}` : ""}`;
+      return `[${entries.join(", ")}]${value.aggregation !== undefined ? ` · ${aggregationLabel(value.aggregation)}` : ""}`;
     }
   }
 
@@ -152,14 +170,16 @@ class Reader {
         parts.push(`요일 ${json(data.daysOfWeek)}`);
       }
     }
-    for (const key of ["year", "month", "day"] as const) if (data[key] !== undefined) parts.push(`${key}: ${json(data[key])}`);
+    for (const [key, unit] of [["year", "년"], ["month", "월"], ["day", "일"]]) {
+      if (data[key] !== undefined) parts.push(`${json(data[key])}${unit}`);
+    }
     if (data.reference !== undefined) {
       if (typeof data.reference === "string" && Object.hasOwn(REFERENCES, data.reference)) parts.push(REFERENCES[data.reference]!);
       else { parts.push(`기준 ${json(data.reference)}`); this.issue([...path, "reference"], "shape", "시간 기준 값을 확인하세요."); }
     }
     if (data.offset !== undefined) {
       const offset = this.interval(data.offset, [...path, "offset"], true);
-      if (!offset) this.issue([...path, "offset"], "shape", "시간 오프셋을 해석하지 못했습니다.");
+      if (!offset) this.issue([...path, "offset"], "shape", "기준 시각과의 차이를 확인하세요.");
       parts.push(`오프셋 ${offset?.text ?? json(data.offset)}`);
     }
     // Only resolve an unambiguous clock within the same day. Preserve the
@@ -183,8 +203,8 @@ class Reader {
   }
 
   unknownCondition(path: RulePath, key?: string, kind: RecognitionIssue["kind"] = "shape"): RuleCondition {
-    this.issue(path, kind, kind === "unsupported" ? "구문 미지원 · 조건 원문을 확인하세요." : "형태 확인 필요 · 조건 원문을 확인하세요.");
-    return { kind: "unknown", title: key ? `조건 원문 · ${key}` : "조건 원문", path, summary: "원문 보존 · 화면 편집 미지원" };
+    this.issue(path, kind, kind === "unsupported" ? "지원하지 않는 항목 · 조건 상세를 확인하세요." : "형식 확인 필요 · 조건 상세를 확인하세요.");
+    return { kind: "unknown", title: key ? `조건 상세 · ${key}` : "조건 상세", path, summary: "원래 설정 유지 · 읽기 전용" };
   }
 
   term(operand: JsonValue | undefined, text: string) {
@@ -194,10 +214,11 @@ class Reader {
       .map(deviceId => ({deviceId, componentId: typeof device.component === "string" ? device.component : "main"})) : [];
     // Preserve uncommon qualifiers together in the existing complete operand label.
     if (device.path !== undefined || device.aggregation !== undefined) return { text, iconTargets };
-    const attribute = attributeLabel(device.capability,device.attribute) ?? device.attribute;
-    const component = device.component && device.component !== "main" ? ` · ${json(device.component)}` : "";
+    const attributeName = attributeLabel(device.capability,device.attribute) ?? String(device.attribute);
+    const component = typeof device.component === "string" && device.component !== "main" ? componentLabel(device.component) : "";
+    const deviceName = [this.devices(device.devices), component].filter(Boolean).join(" · ");
     return {
-      text: `${this.devices(device.devices)}${component} · ${attribute}`, iconTargets,
+      text: `${deviceName} · ${attributeName}`, deviceName, attributeName, iconTargets,
       detail: `${device.capability}.${device.attribute}`,
       trigger: device.trigger === undefined ? undefined : typeof device.trigger === "string" ? device.trigger : json(device.trigger),
     };
@@ -205,6 +226,7 @@ class Reader {
 
   conditions(data: JsonValue | undefined, path: RulePath, extra: string[] = [], depth = 0): RuleCondition[] {
     if (!object(data) || depth > 64) return [this.unknownCondition(path)];
+    const issueCount = this.issues.length;
     const candidates = Object.keys(data).filter(k => !META.includes(k) && !extra.includes(k));
     const keys = candidates.filter(k => CONDITIONS.includes(k));
     if (keys.length !== 1) return [this.unknownCondition(candidates.length === 1 ? [...path, candidates[0]!] : path, candidates.join(" + "), keys.length ? "shape" : "unsupported")];
@@ -215,10 +237,10 @@ class Reader {
     const p = [...path, key];
     if (key === "and" || key === "or") {
       if (!Array.isArray(value) || !value.length) return [this.unknownCondition(p, key)];
-      return [{ kind: "group", title: key === "and" ? "모든 조건 충족" : "조건 중 하나 이상 충족", path: p,
+      return [{ kind: "group", title: key === "and" ? "모두 충족" : "하나 이상 충족", path: p,
         children: value.flatMap((v, i) => this.conditions(v, [...p, i], [], depth + 1)) }];
     }
-    if (key === "not") return [{ kind: "group", title: "조건이 거짓", path: p, children: this.conditions(value, p, [], depth + 1) }];
+    if (key === "not") return [{ kind: "group", title: "조건 불충족 시", path: p, children: this.conditions(value, p, [], depth + 1) }];
     if (key === "changes" || key === "remains") {
       if (!object(value)) return [this.unknownCondition(p, key)];
       const duration = key === "remains" ? this.interval(value.duration, [...p, "duration"]) : undefined;
@@ -229,24 +251,27 @@ class Reader {
         const text = this.operand(value.operand, [...p, "operand"]);
         if (text === undefined) return [this.unknownCondition(p, key)];
         return [{ kind: "comparison", title: key === "changes" ? "값이 바뀔 때" : "값이 유지될 때", path: p,
+          duration: this.issues.length === issueCount ? duration?.edit : undefined,
           terms: [this.term(value.operand, text)], qualifier: duration?.text, summary: `${text}${duration ? ` · ${duration.text}` : ""}` }];
       }
       const children = this.conditions(value, p, duration ? ["duration"] : [], depth + 1);
-      return [{ kind: "group", title: key === "changes" ? "조건이 거짓에서 참으로 바뀜" : "조건 유지", path: p, children, summary: duration?.text }];
+      return [{ kind: "group", title: key === "changes" ? "해당 상태로 바뀔 때만" : "해당 상태가 유지될 때", path: p, children,
+        duration: this.issues.length === issueCount ? duration?.edit : undefined, summary: duration?.text }];
     }
     if (!object(value)) return [this.unknownCondition(p, key)];
     const operandKeys = key === "between" ? ["value", "start", "end"] : ["left", "right"];
     this.fields(value, p, [...operandKeys, "aggregation"]);
     const values = operandKeys.map(k => this.operand(value[k], [...p, k]));
     if (values.some(v => v === undefined)) return [this.unknownCondition(p, key)];
-    const aggregation = value.aggregation !== undefined ? ` · 집계 ${typeof value.aggregation === "string" ? value.aggregation : json(value.aggregation)}` : "";
+    const qualifier = value.aggregation !== undefined ? aggregationLabel(value.aggregation) : undefined;
     const literals: ConditionLiteral[] = [];
     const deviceIndex = operandKeys.findIndex(k => object(value[k]) && object(value[k].device));
     const operand = value[operandKeys[deviceIndex]];
     const device = object(operand) ? operand.device : undefined;
     if (object(operand) && Object.keys(operand).every(k => ["device","type"].includes(k)) && object(device) &&
-      (key !== "between" || deviceIndex === 0) && value.aggregation === undefined &&
-      Object.keys(value).every(k => operandKeys.includes(k) || META.includes(k)) &&
+      (key !== "between" || deviceIndex === 0) &&
+      (value.aggregation === undefined || value.aggregation === "Any" || value.aggregation === "All") &&
+      Object.keys(value).every(k => operandKeys.includes(k) || META.includes(k) || k === "aggregation") &&
       Object.keys(device).every(k => ["component","devices","capability","attribute","trigger"].includes(k)) &&
       typeof device.capability === "string" && typeof device.attribute === "string" &&
       (device.component === undefined || typeof device.component === "string") &&
@@ -255,19 +280,19 @@ class Reader {
         if (i === deviceIndex || decodeOperand(value[k]) === undefined) return;
         literals.push({ path:[...p,k],term:i,deviceIds:device.devices as string[],component:typeof device.component === "string" ? device.component : "main",
           capability:device.capability as string,attribute:device.attribute as string,
-          subject:this.term(operand,values[deviceIndex]!).text, label:k === "start" ? "시작 값" : k === "end" ? "끝 값" : "비교 값" });
+          subject:this.term(operand,values[deviceIndex]!).text, label:k === "start" ? "시작값" : k === "end" ? "끝값" : "기준값" });
       });
     }
     return [{ kind: "comparison", title: key === "between" ? "범위 비교" : "값 비교", path: p,
       ...(literals.length ? { literals } : {}),
       terms: operandKeys.map((k, index) => this.term(value[k], values[index]!)),
-      operator: key === "between" ? "범위" : COMPARISONS[key], qualifier: aggregation.slice(3) || undefined,
-      summary: (key === "between" ? `${values[0]} · ${values[1]} ~ ${values[2]}` : `${values[0]} ${COMPARISONS[key]} ${values[1]}`) + aggregation }];
+      operator: key === "between" ? "범위" : COMPARISONS[key], qualifier,
+      summary: (key === "between" ? `${values[0]} · ${values[1]} ~ ${values[2]}` : `${values[0]} ${COMPARISONS[key]} ${values[1]}`) + (qualifier ? ` · ${qualifier}` : "") }];
   }
 
   unknownAction(path: RulePath, key?: string, kind: RecognitionIssue["kind"] = "shape"): RuleCard {
-    this.issue(path, kind, kind === "unsupported" ? "구문 미지원 · 동작 원문을 확인하세요." : "형태 확인 필요 · 동작 원문을 확인하세요.");
-    return { kind: "unknown", title: key ? `동작 원문 · ${key}` : "동작 원문", path, summary: "원문 보존 · 화면 편집 미지원", readOnly: true };
+    this.issue(path, kind, kind === "unsupported" ? "지원하지 않는 항목 · 동작 상세를 확인하세요." : "형식 확인 필요 · 동작 상세를 확인하세요.");
+    return { kind: "unknown", title: key ? `동작 상세 · ${key}` : "동작 상세", path, summary: "원래 설정 유지 · 읽기 전용", readOnly: true };
   }
 
   actions(data: JsonValue | undefined, path: RulePath, depth = 0): RuleCard[] {
@@ -278,7 +303,7 @@ class Reader {
 
   action(action: JsonValue, path: RulePath, depth: number): RuleCard {
     if (!object(action)) return this.unknownAction(path);
-    const keys = Object.keys(action).filter(k => ![...META, "actionId", "parallel", "sequence"].includes(k));
+    const keys = actionKeys(action);
     if (keys.length !== 1) return this.unknownAction(path, keys.join(" + "));
     const key = keys[0]!;
     if (!ACTIONS.includes(key)) return this.unknownAction(path, key, "unsupported");
@@ -288,6 +313,8 @@ class Reader {
     const p = [...path, key];
     this.fields(action, path, [key, "actionId", ...(key === "group" ? ["parallel"] : [])]);
     if (key === "if") {
+      const yes = readBranch(data, "then");
+      const no = readBranch(data, "else");
       this.sequences(data, p, ["then", "else"]);
       // A..Z, AA..; membership labels identify decisions, never execution order.
       let number = ++this.decisions;
@@ -299,7 +326,8 @@ class Reader {
       }
       return { kind: "if", title: "만약", path, decision,
         conditions: this.conditions(data, p, ["then", "else", "sequence", "parallel"]),
-        then: this.actions(data.then, [...p, "then"], depth + 1), else: this.actions(data.else, [...p, "else"], depth + 1),
+        then: this.actions(yes.value, [...path, ...yes.path], depth + 1),
+        else: this.actions(no.value, [...path, ...no.path], depth + 1),
         thenSequence: this.sequence(this.seq(data, "then"), [...p, "sequence", "then"], data.parallel),
         elseSequence: this.sequence(this.seq(data, "else"), [...p, "sequence", "else"], data.parallel) };
     }
@@ -320,19 +348,19 @@ class Reader {
           else this.issue([...p, "specific"], "shape", "일정 객체가 필요합니다.");
         }
       }
-      return { kind: key, title: key === "group" ? "동작 묶음" : "일정에 따라 실행", path, summary,
+      return { kind: key, title: key === "group" ? "동작 묶음" : scheduleTitle(data), path, summary,
         cards: this.actions(data.actions, [...p, "actions"], depth + 1),
         sequence: this.sequence(this.seq(data, "actions"), [...p, "sequence", "actions"], data.parallel ?? (key === "group" ? action.parallel : undefined)) };
     }
     if (key === "sleep") {
       this.fields(data, p, ["duration"]);
       const duration = this.interval(data.duration, [...p, "duration"]);
-      return duration ? { kind: "sleep", title: "기다리기", path, summary: duration.text, duration: duration.edit } : this.unknownAction(path, key);
+      return duration ? { kind: "sleep", title: "대기", path, summary: duration.text, duration: duration.edit } : this.unknownAction(path, key);
     }
     if (key === "location") {
       this.fields(data, p, ["locationId", "mode"]);
       if (typeof data.mode !== "string") return this.unknownAction(path, key);
-      return { kind: "location", title: "장소 모드 변경", path, readOnly: true, summary: `${data.locationId === undefined ? "현재 위치" : json(data.locationId)} · ${data.mode}` };
+      return { kind: "location", title: "장소 모드 변경", path, readOnly: true, summary: `${data.locationId === undefined ? "현재 장소" : json(data.locationId)} · ${data.mode}` };
     }
     this.fields(data, p, ["devices", "commands", "sequence"]);
     this.sequences(data, p, ["commands", "devices"]);
@@ -346,14 +374,15 @@ class Reader {
       const cp = [...p, "commands", i];
       if (!object(command) || typeof command.capability !== "string" || typeof command.command !== "string") return this.unknownAction(path, key);
       this.fields(command, cp, ["component", "capability", "command", "arguments"]);
-      if (command.component !== undefined && typeof command.component !== "string") this.issue([...cp, "component"], "shape", "명령 컴포넌트 값을 확인하세요.");
+      if (command.component !== undefined && typeof command.component !== "string") this.issue([...cp, "component"], "shape", "구성 요소 (component) 값을 확인하세요.");
       const code = `${command.capability}.${command.command}`;
-      const component = command.component !== undefined && command.component !== "main" ? `${json(command.component).replace(/^"|"$/g, "")} · ` : "";
+      const component = command.component !== undefined && command.component !== "main"
+        ? `${typeof command.component === "string" ? componentLabel(command.component) : json(command.component)} · ` : "";
       const name = commandLabel(command.capability, command.command);
       const title = code === "switch.on" || code === "switch.off" ? `${name} (${code})` : code;
-      if (command.arguments !== undefined && !Array.isArray(command.arguments)) this.issue([...cp, "arguments"], "shape", "명령 인수 배열을 확인하세요.");
+      if (command.arguments !== undefined && !Array.isArray(command.arguments)) this.issue([...cp, "arguments"], "shape", "동작의 설정값 배열을 확인하세요.");
       // Command payloads are intentionally rendered verbatim, never parsed as actions.
-      const args = Array.isArray(command.arguments) && !command.arguments.length ? "" : command.arguments !== undefined ? ` · 인수 ${json(command.arguments)}` : "";
+      const args = Array.isArray(command.arguments) && !command.arguments.length ? "" : command.arguments !== undefined ? ` · 설정값 ${json(command.arguments)}` : "";
       commands.push(`${component}${title}${args}`);
       commandDisplays.push({ path: cp, title, name, code,
         component: typeof command.component === "string" ? command.component : undefined,
@@ -361,12 +390,12 @@ class Reader {
         argumentCount: Array.isArray(command.arguments) ? command.arguments.length : undefined,
       });
       if (command.capability === "execute" && command.command === "execute" && Array.isArray(command.arguments)) {
-        executeInputs.push({ path: [...cp, "arguments"], label: `명령 ${i + 1} · execute 인수` });
+        executeInputs.push({ path: [...cp, "arguments"], label: data.commands.length === 1 ? "execute 동작 설정" : `동작 ${i + 1} · execute 동작 설정` });
       }
     }
-    const cs = this.sequence(this.seq(data, "commands"), [...p, "sequence", "commands"]);
-    const ds = this.sequence(this.seq(data, "devices"), [...p, "sequence", "devices"]);
-    const sequence = [cs && `명령 ${cs}`, ds && `기기 ${ds}`].filter(Boolean).join(" · ");
+    const cs = visibleSequence(this.sequence(this.seq(data, "commands"), [...p, "sequence", "commands"]), data.commands);
+    const ds = visibleSequence(this.sequence(this.seq(data, "devices"), [...p, "sequence", "devices"]), Array.isArray(data.devices) ? data.devices : undefined);
+    const sequence = [cs && `동작을 ${cs}`, ds && `기기를 ${ds}`].filter(Boolean).join(" · ");
     return { kind: "command", title: "기기 명령", path, summary: `${devices} · ${commands.join(" / ")}${sequence ? ` · ${sequence}` : ""}`, readOnly: !executeInputs.length, executeInputs,
       commandDevices: devices, commands: commandDisplays, sequence: sequence || undefined };
   }

@@ -7,14 +7,14 @@ MCP 구현 용어는 설정 안내 외에는 최소화한다.
 
 ## 연결 흐름
 
-```text
-1. 웹앱에서 SmartThings PAT 연결
-2. Claude 설정 안내에서 현재 origin의 /mcp URL 복사
-3. Claude > Customize > Connectors > Add custom connector
-4. Connector URL 입력
-5. OAuth 동의 화면에서 client 이름과 SmartThings Rules 조회/관리 권한 확인
-6. 연결 승인 후 Claude 대화에서 Rule 요청
-```
+1. 웹앱에서 SmartThings PAT를 연결하고 Claude 연결 방법에서 서버 URL을 복사한다. 서버 주소는 `/mcp`로 끝난다.
+2. [Claude 플러그인](https://claude.ai/plugins)에서 **추가 → 커스텀 커넥터 추가**를 선택한다.
+3. 서버 URL을 붙여넣고 **계속**을 누른다.
+4. 자동으로 채워진 이름과 OAuth 설정을 그대로 두고 **추가**를 누른다.
+5. Rules Copilot에서 요청자가 Claude인지와 권한을 확인한 뒤 **연결 승인**을 누른다.
+6. 연결이 완료되면 새 대화에서 바로 요청할 수 있다.
+
+[대화형 룰 편집기](04_MCP_AND_ACTION_CONTRACTS.md#대화형-룰-편집기)는 기존 연결에서 제공하는 실험실 기능이다. 카드가 지원되면 기존 룰과 새 룰 초안을 같은 편집기로 연다. 편집을 마친 뒤 입력창에 메시지가 남아 있다면 직접 전송한다. 카드 없이 사용할 때는 대화에서 초안을 검토한다. 두 경우 모두 최종 확인과 승인은 같은 채팅에서 진행한다.
 
 MCP 서버는 CIMD와 dynamic client registration을 지원한다. 공개 클라이언트의 OAuth는
 PKCE S256을 사용한다. access token은 1시간이고 refresh token과 grant는 최대 30일이다.
@@ -44,12 +44,13 @@ getStatus
 시간, `changes`, `remains`, `sleep`, precondition, 복수 조건, 익숙하지 않은 capability는
 reference search/detail을 사용한다. 단순 switch/contact 패턴은 생략할 수 있다.
 
-기존 Rule 수정·삭제·상태 변경은 `listRules`, `getRuleDetail`로 현재 대상을 먼저 읽고
+기존 Rule 수정·삭제는 `listRules`, `getRuleDetail`로 현재 대상을 먼저 읽고
 다음 내용을 보여준다.
 
 - Update: 기존 Rule과 최종 전체 replacement JSON
 - Delete: 삭제 대상 Rule
-- Status: 현재 상태와 목표 상태
+
+룰 활성화·비활성화는 MCP에서 일시 중단했다. 상태 변경을 요청받으면 해당 제한을 알리고 필요하면 현재 상태를 조회한다. 다른 쓰기로 대신하지 않는다.
 
 ## 지침 기준
 

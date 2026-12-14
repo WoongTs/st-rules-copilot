@@ -54,7 +54,7 @@
   padding-inline: 0;
 }
 
-.rule-editor .editor-frame:has(.editor-workbench) .editor-intro {
+.rule-editor .editor-frame:has(.editor-workbench, .editor-library) .editor-intro {
   position: absolute;
   width: 1px;
   height: 1px;
@@ -233,7 +233,7 @@
   overflow-y: visible;
 }
 
-.rule-editor .editor-rule-list button {
+.rule-editor .editor-rule-list button[aria-pressed] {
   display: grid;
   grid-template-columns: auto minmax(0, 1fr) auto;
   align-items: center;
@@ -268,7 +268,7 @@
   color: var(--editor-muted);
 }
 
-.rule-editor .editor-rule-list button:hover {
+.rule-editor .editor-rule-list button[aria-pressed]:hover {
   background: var(--editor-subtle);
 }
 
@@ -583,6 +583,16 @@
     overflow-y: auto;
   }
 
+  /* Labs opens detail on its own route. Let the list use the full page. */
+  .rule-editor .editor-layout--list .editor-rule-list {
+    max-height: none;
+    overflow: visible;
+  }
+
+  .rule-editor .editor-layout--list .editor-workspace {
+    display: none;
+  }
+
   .rule-editor .editor-rule-header-actions {
     justify-content: flex-end;
     align-self: start;
@@ -700,7 +710,7 @@
     font-size: var(--editor-text-control);
   }
 
-  .rule-editor .editor-brand-caption, .rule-editor .editor-nav-label {
+  .rule-editor .editor-brand-caption:not([data-demo="true"]), .rule-editor .editor-nav-label {
     display: none;
   }
 }
@@ -714,9 +724,26 @@
     padding: var(--editor-space-5) var(--editor-space-4);
   }
 
+  .rule-editor .editor-rule-header { grid-template-columns: minmax(0, 1fr) auto; }
+}
+
+@media (max-width: 520px), (min-width: 701px) and (max-width: 850px) {
+  .rule-editor .editor-rule-title { display: contents; }
   .rule-editor .editor-rule-header {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr) auto;
+    row-gap: 0;
+    padding-bottom: var(--editor-space-2);
   }
+  .rule-editor .editor-rule-name {
+    grid-area: 1 / 1 / 2 / -1;
+    justify-content: space-between;
+  }
+  .rule-editor .editor-rule-name h2 {
+    font-size: 21px;
+    word-break: keep-all;
+  }
+  .rule-editor .editor-rule-badges { grid-area: 2 / 1; }
+  .rule-editor .editor-rule-header-actions { grid-area: 2 / 2; }
 }
 
 @media (max-width: 360px) {

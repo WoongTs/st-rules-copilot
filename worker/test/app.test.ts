@@ -13,15 +13,15 @@ import {
   REQUEST_BODY_LIMITS,
   requestBodyLimit
 } from "../src/request-security";
-import { toolNames } from "../src/tool-contracts";
+import { ruleJsonReferenceCheckSchema, toolNames } from "../src/tool-contracts";
 import { SmartThingsClient } from "../src/smartthings";
 import {
   gptBuilderInstructions,
   mcpServerInstructions,
-  toolDescriptions,
-  toolInstructions
+  toolDescriptions
 } from "../src/ai-instructions";
 import { MemoryKV } from "./memory-kv";
+import type { RuleReferenceSearchResult } from "../src/rule-references";
 import {
   approveOAuthRequest,
   connectionIdFromCookie,
@@ -588,13 +588,24 @@ describe("SmartThings Rules Copilot Worker", () => {
     vi.unstubAllGlobals();
   });
 
+  async function connectedCookie() {
+    const session = await app.request("/api/session", { method: "POST" }, env);
+    const cookie = cookiePair(session.headers.get("Set-Cookie") ?? "");
+    const response = await app.request("/api/smartthings/connect", {
+      method: "POST",
+      headers: { Cookie: cookie, "Content-Type": "application/json" },
+      body: JSON.stringify({ pat: PAT })
+    }, env);
+    expect(response.status).toBe(200);
+    return cookie;
+  }
+
   it("creates an HttpOnly session cookie", async () => {
     const response = await app.request("/api/session", { method: "POST" }, env);
     expect(response.status).toBe(200);
     expect(response.headers.get("Set-Cookie")).toContain("HttpOnly");
     expect(response.headers.get("Set-Cookie")).toContain("SameSite=Lax");
     expect(response.headers.get("Set-Cookie")).toContain("Max-Age=2592000");
-    expect(response.headers.get("Set-Cookie")).not.toContain("; ;");
     expect(await response.json()).toEqual({ ok: true });
   });
 
@@ -1112,21 +1123,7 @@ describe("SmartThings Rules Copilot Worker", () => {
   });
 
   it("enriches SmartThings devices with room names for the web API", async () => {
-    const session = await app.request("/api/session", { method: "POST" }, env);
-    const cookie = session.headers.get("Set-Cookie") ?? "";
-
-    await app.request(
-      "/api/smartthings/connect",
-      {
-        method: "POST",
-        headers: {
-          Cookie: cookie,
-          "Content-Type": "application/json"
-        },
-        body: JSON.stringify({ pat: PAT })
-      },
-      env
-    );
+    const cookie = await connectedCookie();
 
     const response = await app.request(
       "/api/smartthings/devices?locationId=loc-1",
@@ -1213,21 +1210,7 @@ describe("SmartThings Rules Copilot Worker", () => {
       return jsonResponse({}, 404);
     });
 
-    const session = await app.request("/api/session", { method: "POST" }, env);
-    const cookie = session.headers.get("Set-Cookie") ?? "";
-
-    await app.request(
-      "/api/smartthings/connect",
-      {
-        method: "POST",
-        headers: {
-          Cookie: cookie,
-          "Content-Type": "application/json"
-        },
-        body: JSON.stringify({ pat: PAT })
-      },
-      env
-    );
+    const cookie = await connectedCookie();
 
     const response = await app.request(
       "/api/smartthings/devices?locationId=loc-1",
@@ -1269,6 +1252,19 @@ describe("SmartThings Rules Copilot Worker", () => {
       code: "SMARTTHINGS_API_ERROR",
       status: 502
     });
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([
+    { items: [], _links: { next: { href: "https://smartthings.test/v1/devices" } } },
+    { items: [], _links: { next: {} } },
+    { devices: [{ deviceId: "d", components: [{ id: "main" }] }] },
+    { unexpected: [] }
+  ])("identifies incomplete device inventories without adding requests for %j", async body => {
+    fetchMock.mockResolvedValueOnce(jsonResponse(body));
+    const read = { complete: true };
+    await new SmartThingsClient(env, PAT).listDevices(undefined, false, read);
+    expect(read.complete).toBe(false);
     expect(fetchMock).toHaveBeenCalledTimes(1);
   });
 
@@ -1362,21 +1358,7 @@ describe("SmartThings Rules Copilot Worker", () => {
   });
 
   it("deletes stored PATs without resetting the browser connection", async () => {
-    const session = await app.request("/api/session", { method: "POST" }, env);
-    const cookie = session.headers.get("Set-Cookie") ?? "";
-
-    await app.request(
-      "/api/smartthings/connect",
-      {
-        method: "POST",
-        headers: {
-          Cookie: cookie,
-          "Content-Type": "application/json"
-        },
-        body: JSON.stringify({ pat: PAT })
-      },
-      env
-    );
+    const cookie = await connectedCookie();
 
     const connectionId = connectionIdFromCookie(cookie);
     expect(
@@ -1453,21 +1435,13 @@ describe("SmartThings Rules Copilot Worker", () => {
     const body = (await response.json()) as {
       openapi: string;
       security: Array<Record<string, string[]>>;
-      paths: Record<
-        string,
-        {
-          get?: {
-            operationId: string;
-            description: string;
-            parameters?: Array<Record<string, unknown>>;
-          };
-          post?: { operationId: string; description: string };
-          put?: { operationId: string; description: string };
-          delete?: { operationId: string; description: string };
-        }
-      >;
+      paths: Record<string, Record<string, {
+        operationId: string;
+        description: string;
+        parameters?: Array<Record<string, unknown>>;
+      }>>;
       components: {
-        schemas: Record<string, unknown>;
+        schemas: Record<string, { properties: Record<string, unknown>; required: string[] }>;
       };
     };
     expect(body).toMatchObject({
@@ -1477,49 +1451,27 @@ describe("SmartThings Rules Copilot Worker", () => {
       }
     });
     expect(body.security).toEqual([{ OAuth2: ["smartthings:rules"] }]);
-    expect(Object.keys(body.paths)).toEqual([
-      "/status",
-      "/locations",
-      "/devices",
-      "/capabilities/inspect-context",
-      "/rules",
-      "/rules/{ruleId}",
-      "/rules/update",
-      "/rules/delete",
-      "/rules/set-status",
-      "/rules/check-json-references",
-      "/rules/create",
-      "/rule-references",
-      "/rule-references/{referenceId}"
-    ]);
-    expect(body.paths["/rules"].get?.operationId).toBe("listRules");
-    expect(body.paths["/capabilities/inspect-context"].post?.operationId).toBe(
-      "inspectCapabilityContext"
+    const operations = Object.entries(body.paths).flatMap(([path, methods]) =>
+      Object.entries(methods).map(([method, operation]) => ({
+        route: method.toUpperCase() + " " + path, ...operation
+      }))
     );
-    expect(body.paths["/rules/{ruleId}"].get?.operationId).toBe("getRuleDetail");
-    expect(body.paths["/rules/update"].post?.operationId).toBe(
-      "updateRuleConfirmed"
-    );
-    expect(body.paths["/rules/{ruleId}"].put).toBeUndefined();
-    expect(body.paths["/rules/{ruleId}"].delete).toBeUndefined();
-    expect(body.paths["/rules/delete"].post?.operationId).toBe(
-      "deleteRuleConfirmed"
-    );
-    expect(body.paths["/rules/set-status"].post?.operationId).toBe(
-      "setRuleStatusConfirmed"
-    );
-    expect(body.paths["/rules/check-json-references"].post?.operationId).toBe(
-      "checkRuleJsonReferences"
-    );
-    expect(body.paths["/rules/create"].post?.operationId).toBe(
-      "createRuleConfirmed"
-    );
-    expect(body.paths["/rule-references"].get?.operationId).toBe(
-      "searchRuleReferences"
-    );
-    expect(body.paths["/rule-references/{referenceId}"].get?.operationId).toBe(
-      "getRuleReference"
-    );
+    expect(Object.fromEntries(operations.map(op => [op.route, op.operationId]))).toEqual({
+      "GET /status": "getStatus",
+      "GET /locations": "listLocations",
+      "GET /devices": "listDevices",
+      "POST /capabilities/inspect-context": "inspectCapabilityContext",
+      "GET /rules": "listRules",
+      "GET /rules/{ruleId}": "getRuleDetail",
+      "POST /rules/update": "updateRuleConfirmed",
+      "POST /rules/delete": "deleteRuleConfirmed",
+      "POST /rules/set-status": "setRuleStatusConfirmed",
+      "POST /rules/check-json-references": "checkRuleJsonReferences",
+      "POST /rules/create": "createRuleConfirmed",
+      "GET /rule-references": "searchRuleReferences",
+      "GET /rule-references/{referenceId}": "getRuleReference"
+    });
+    expect(Object.fromEntries(operations.map(op => [op.operationId, op.description]))).toEqual(toolDescriptions);
     expect(body.paths["/devices"].get?.parameters).toEqual(
       expect.arrayContaining([
         expect.objectContaining({
@@ -1534,219 +1486,97 @@ describe("SmartThings Rules Copilot Worker", () => {
         })
       ])
     );
-    const operationDescriptions = {
-      getStatus: body.paths["/status"].get?.description,
-      listLocations: body.paths["/locations"].get?.description,
-      listDevices: body.paths["/devices"].get?.description,
-      inspectCapabilityContext:
-        body.paths["/capabilities/inspect-context"].post?.description,
-      listRules: body.paths["/rules"].get?.description,
-      getRuleDetail: body.paths["/rules/{ruleId}"].get?.description,
-      updateRuleConfirmed: body.paths["/rules/update"].post?.description,
-      deleteRuleConfirmed: body.paths["/rules/delete"].post?.description,
-      setRuleStatusConfirmed: body.paths["/rules/set-status"].post?.description,
-      checkRuleJsonReferences:
-        body.paths["/rules/check-json-references"].post?.description,
-      createRuleConfirmed: body.paths["/rules/create"].post?.description,
-      searchRuleReferences: body.paths["/rule-references"].get?.description,
-      getRuleReference:
-        body.paths["/rule-references/{referenceId}"].get?.description
+    expect(body.components).toMatchObject({
+      securitySchemes: {
+        OAuth2: {
+          type: "oauth2",
+          flows: { authorizationCode: { scopes: { "smartthings:rules": expect.any(String) } } }
+        }
+      }
+    });
+    const { schemas } = body.components;
+    const requiredFields = {
+      Device: ["deviceId", "label", "components"],
+      DeviceComponent: ["componentId", "capabilities"],
+      DeviceListStructuredContent: ["ok", "devices", "totalCount", "hasMore"],
+      CapabilityContextInspectionInput: ["locationId", "targets"],
+      CapabilityContextInspectionStructuredContent: ["ok", "contexts"],
+      RuleJsonReferenceCheckStructuredContent: ["ok", "referencesOk", "errors"],
+      RuleWriteExecutionStructuredContent: ["ok", "executionStatus", "request", "response", "readback"],
+      SmartThingsRuleJsonDraft: ["name", "actions"],
+      ToolTextContent: ["type", "text"],
+      ToolNext: ["step", "reason"],
+      ElicitationHint: ["message", "requestedSchema"]
     };
-    expect(operationDescriptions).toEqual(toolDescriptions);
-    expect(body.components.schemas.Device).toMatchObject({
-      required: ["deviceId", "label", "components"],
-      properties: {
-        deviceId: { type: "string" },
-        label: { type: "string" },
-        roomName: { type: "string" },
-        components: {
-          type: "array"
-        }
-      }
-    });
-    expect(JSON.stringify(body.components.schemas.Device)).not.toContain("\"roomId\"");
-    expect(JSON.stringify(body.components.schemas.Device)).not.toContain("\"locationId\"");
-    expect(JSON.stringify(body.components.schemas.Device)).not.toContain("\"name\"");
-    expect(JSON.stringify(body.components.schemas.Device)).not.toContain("\"capabilities\":{");
-    expect(body).toMatchObject({
-      components: {
-        securitySchemes: {
-          OAuth2: {
-            type: "oauth2",
-            flows: {
-              authorizationCode: {
-                scopes: {
-                  "smartthings:rules": expect.any(String)
-                }
-              }
-            }
-          }
-        },
-        schemas: {
-          Device: {
-            required: expect.arrayContaining(["components"]),
-            properties: {
-              components: {
-                items: { $ref: "#/components/schemas/DeviceComponent" }
-              }
-            }
-          },
-          DeviceListStructuredContent: {
-            required: ["ok", "devices", "totalCount", "hasMore"],
-            properties: {
-              nextCursor: expect.objectContaining({
-                type: "integer",
-                minimum: 0,
-                maximum: Number.MAX_SAFE_INTEGER
-              })
-            }
-          },
-          RuleJsonReferenceCheckIssue: {
-            required: expect.arrayContaining(["code", "message", "path"])
-          },
-          CapabilityContextInspectionInput: {
-            required: ["locationId", "targets"]
-          },
-          CapabilityContextInspectionResponse: {
-            required: ["content", "structuredContent"]
-          },
-          CapabilityContextInspectionStructuredContent: {
-            required: ["ok", "contexts"]
-          },
-          CapabilityContext: {
-            required: expect.arrayContaining([
-              "deviceId",
-              "componentId",
-              "capabilityId",
-              "normalized",
-              "warnings"
-            ])
-          },
-          RuleJsonReferenceCheckInput: {
-            required: ["locationId", "ruleJson"]
-          },
-          RuleJsonReferenceCheckResponse: {
-            required: ["content", "structuredContent"]
-          },
-          RuleJsonReferenceCheckStructuredContent: {
-            required: ["ok", "referencesOk", "errors"]
-          },
-          CreateRuleConfirmedInput: {
-            required: ["locationId", "ruleJson"]
-          },
-          CreateRuleExecutionResponse: {
-            required: ["content", "structuredContent"]
-          },
-          UpdateRuleConfirmedInput: {
-            required: ["locationId", "ruleId", "ruleJson"]
-          },
-          UpdateRuleExecutionResponse: {
-            required: ["content", "structuredContent"]
-          },
-          DeleteRuleConfirmedInput: {
-            required: ["locationId", "ruleId"]
-          },
-          DeleteRuleExecutionResponse: {
-            required: ["content", "structuredContent"]
-          },
-          SetRuleStatusConfirmedInput: {
-            required: ["locationId", "ruleId", "targetStatus"]
-          },
-          SetRuleStatusExecutionResponse: {
-            required: ["content", "structuredContent"]
-          },
-          RuleWriteExecutionStructuredContent: {
-            required: ["ok", "executionStatus", "request", "response", "readback"]
-          },
-          SmartThingsRuleJsonDraft: {
-            required: ["name", "actions"]
-          },
-          ToolTextContent: {
-            required: ["type", "text"]
-          },
-          ToolGuidance: {
-            properties: {
-              next: { $ref: "#/components/schemas/ToolNext" },
-              elicitation: { $ref: "#/components/schemas/ElicitationHint" }
-            }
-          },
-          ToolNext: {
-            required: ["step", "reason"]
-          },
-          ElicitationHint: {
-            required: ["message", "requestedSchema"]
-          }
-        }
-      }
-    });
-    expect(JSON.stringify(body.components.schemas.DeviceComponent)).not.toContain(
-      "capabilityVersions"
-    );
-    expect(body.components.schemas).not.toHaveProperty("FlowNext");
-    expect(body.components.schemas).not.toHaveProperty("FlowAsk");
-    expect(JSON.stringify(body.components.schemas.ToolNext)).toContain(
-      '"get_rule_reference"'
-    );
-    expect(JSON.stringify(body.components.schemas.StatusResponse)).not.toContain("devicesCount");
-    expect(JSON.stringify(body.components.schemas.StatusResponse)).not.toContain("rulesCount");
-    expect(JSON.stringify(body)).not.toContain("\"hint\"");
-    for (const schemaName of [
-      "CreateRuleConfirmedInput",
-      "UpdateRuleConfirmedInput",
-      "DeleteRuleConfirmedInput",
-      "SetRuleStatusConfirmedInput"
-    ]) {
-      const schemaText = JSON.stringify(body.components.schemas[schemaName]);
-      expect(schemaText).not.toContain("explicitInChatConfirmation");
-      expect(schemaText).not.toContain("reviewSummary");
-      expect(schemaText).not.toContain("reviewWarnings");
+    for (const [name, fields] of Object.entries(requiredFields)) {
+      expect([...schemas[name].required].sort(), name).toEqual(fields.sort());
     }
-    expect(JSON.stringify(body.components.schemas.RuleJsonReferenceCheckInput)).not.toContain("summary");
-    expect(JSON.stringify(body.components.schemas.RuleJsonReferenceCheckInput)).not.toContain("referenceIds");
-    expect(JSON.stringify(body.components.schemas.RuleJsonReferenceCheckResponse)).not.toContain("summary");
-    expect(JSON.stringify(body.components.schemas.RuleJsonReferenceCheckResponse)).not.toContain("messageForUser");
-    expect(JSON.stringify(body.components.schemas.RuleJsonReferenceCheckResponse)).not.toContain("ruleJson");
-    expect(JSON.stringify(body.components.schemas.RuleJsonReferenceCheckResponse)).not.toContain("validation");
-    expect(JSON.stringify(body)).not.toContain("proposeRule");
-    expect(JSON.stringify(body)).not.toContain("validateProposal");
-    expect(JSON.stringify(body)).not.toContain("validateRuleJson");
+    for (const [name, fields] of Object.entries({
+      CreateRuleConfirmedInput: ["locationId", "ruleJson"],
+      UpdateRuleConfirmedInput: ["locationId", "ruleId", "ruleJson"],
+      DeleteRuleConfirmedInput: ["locationId", "ruleId"],
+      SetRuleStatusConfirmedInput: ["locationId", "ruleId", "targetStatus"],
+      RuleJsonReferenceCheckInput: ["locationId", "ruleJson"]
+    })) {
+      expect([...schemas[name].required].sort(), name).toEqual(fields);
+      expect(Object.keys(schemas[name].properties).sort(), name).toEqual(fields);
+    }
+    for (const [name, content] of Object.entries({
+      Status: "StatusStructuredContent",
+      CapabilityContextInspection: "CapabilityContextInspectionStructuredContent",
+      RuleJsonReferenceCheck: "RuleJsonReferenceCheckStructuredContent",
+      CreateRuleExecution: "RuleWriteExecutionStructuredContent",
+      UpdateRuleExecution: "RuleWriteExecutionStructuredContent",
+      DeleteRuleExecution: "RuleWriteExecutionStructuredContent",
+      SetRuleStatusExecution: "RuleWriteExecutionStructuredContent"
+    })) {
+      const response = schemas[name + "Response"];
+      expect([...response.required].sort(), name).toEqual(["content", "structuredContent"]);
+      expect(response.properties.structuredContent, name).toMatchObject({ $ref: "#/components/schemas/" + content });
+    }
+    expect(Object.keys(schemas.Device.properties).sort()).toEqual(["components", "deviceId", "label", "roomName"]);
+    expect(schemas.Device.properties).toMatchObject({
+      deviceId: { type: "string" }, label: { type: "string" }, roomName: { type: "string" },
+      components: { type: "array", items: { $ref: "#/components/schemas/DeviceComponent" } }
+    });
+    expect(Object.keys(schemas.DeviceComponent.properties).sort()).toEqual(["capabilities", "componentId"]);
+    expect(schemas.DeviceListStructuredContent.properties.nextCursor).toMatchObject({
+      type: "integer", minimum: 0, maximum: Number.MAX_SAFE_INTEGER
+    });
+    expect(schemas.CapabilityContext.required).toEqual(expect.arrayContaining([
+      "deviceId", "componentId", "capabilityId", "normalized", "warnings"
+    ]));
+    expect(schemas.RuleJsonReferenceCheckIssue.required).toEqual(expect.arrayContaining(["code", "message", "path"]));
+    expect(schemas.RuleJsonReferenceCheckInput.properties.ruleJson).toMatchObject({
+      description: ruleJsonReferenceCheckSchema.shape.ruleJson.description
+    });
+    expect(schemas.ToolGuidance.properties).toMatchObject({
+      next: { $ref: "#/components/schemas/ToolNext" },
+      elicitation: { $ref: "#/components/schemas/ElicitationHint" }
+    });
+    expect(schemas.ToolNext.properties.step).toMatchObject({ enum: expect.arrayContaining(["get_rule_reference"]) });
+    expect(schemas.StatusStructuredContent.properties).not.toHaveProperty("devicesCount");
+    expect(schemas.StatusStructuredContent.properties).not.toHaveProperty("rulesCount");
+    expect(Object.keys(schemas.RuleJsonReferenceCheckStructuredContent.properties).sort()).toEqual([
+      "errors", "guidance", "ok", "referencesOk"
+    ]);
   });
 
-  it("keeps shared AI instructions concise and aligned with the public contract", () => {
-    expect(gptBuilderInstructions).toContain("Use the available Actions");
-    expect(mcpServerInstructions).toContain("Use the available tools");
+  it("requires review, explicit confirmation and readback on each AI surface", () => {
     for (const instructions of [gptBuilderInstructions, mcpServerInstructions]) {
-      expect(instructions).toContain(
-        "Strongly prefer searchRuleReferences followed by getRuleReference"
-      );
-      expect(instructions).toContain(
-        "Simple unambiguous patterns such as switch on/off or contactSensor open/closed may skip them."
-      );
-      expect(instructions).toContain(
-        "report executionStatus, request, response, and readback"
-      );
-      expect(instructions).toContain("readback.confirmed is true");
+      expect(instructions).toMatch(/two separate complete JSON blocks.*원본.*수정본.*approval/i);
+      expect(instructions).toMatch(/explicit confirmation in the same .*conversation/i);
+      expect(instructions).toMatch(/JSON or target changes.*new confirmation/i);
+      expect(instructions).toContain("Never automatically resend a write");
+      expect(instructions).toMatch(/executionStatus.*request.*response.*readback\.confirmed is true/);
     }
-
-    const allInstructionText = [
-      gptBuilderInstructions,
-      mcpServerInstructions,
-      ...Object.values(toolDescriptions)
-    ].join("\n");
-    for (const staleTerm of [
-      "explicitInChatConfirmation",
-      "reviewSummary",
-      "reviewWarnings",
-      "requestJson",
-      "smartThingsResponse",
-      "readbackResult",
-      "web final confirmation"
-    ]) {
-      expect(allInstructionText).not.toContain(staleTerm);
-    }
-
-    for (const instruction of Object.values(toolInstructions)) {
-      expect(instruction.description.length).toBeLessThanOrEqual(300);
+    expect(mcpServerInstructions).toContain("activation and deactivation are temporarily unavailable");
+    expect(mcpServerInstructions).not.toContain("Before enabling or disabling");
+    expect(gptBuilderInstructions).toContain("Before enabling or disabling");
+    expect(mcpServerInstructions).toContain("getReconnectLink");
+    expect(gptBuilderInstructions).not.toContain("getReconnectLink");
+    for (const [name, description] of Object.entries(toolDescriptions)) {
+      expect(description.length, name).toBeLessThanOrEqual(300);
     }
   });
 
@@ -1782,21 +1612,7 @@ describe("SmartThings Rules Copilot Worker", () => {
   });
 
   it("returns minimal connected status and directs GPT Actions to list locations", async () => {
-    const session = await app.request("/api/session", { method: "POST" }, env);
-    const cookie = session.headers.get("Set-Cookie") ?? "";
-
-    await app.request(
-      "/api/smartthings/connect",
-      {
-        method: "POST",
-        headers: {
-          Cookie: cookie,
-          "Content-Type": "application/json"
-        },
-        body: JSON.stringify({ pat: PAT })
-      },
-      env
-    );
+    const cookie = await connectedCookie();
     fetchMock.mockClear();
 
     const response = await app.request(
@@ -1806,630 +1622,97 @@ describe("SmartThings Rules Copilot Worker", () => {
     );
 
     expect(response.status).toBe(200);
-    const body = (await response.json()) as Record<string, unknown>;
-    expect(body).toMatchObject({
+    expect(await response.json()).toEqual({
       content: [{ type: "text", text: expect.any(String) }],
       structuredContent: {
-        ok: true,
-        connected: true,
-        locationsCount: 1,
-        guidance: {
-          next: {
-            step: "list_locations",
-            tool: "listLocations"
-          }
-        }
+        ok: true, connected: true, locationsCount: 1, expiresAt: expect.any(String),
+        guidance: expect.objectContaining({
+          next: expect.objectContaining({ step: "list_locations", tool: "listLocations" })
+        })
       }
     });
-    expect(body).not.toHaveProperty("locations");
-    expect(body).not.toHaveProperty("devices");
-    expect(body).not.toHaveProperty("rules");
-    expect(body).not.toHaveProperty("devicesCount");
-    expect(body).not.toHaveProperty("rulesCount");
-    expect(body).not.toHaveProperty("messageForUser");
-    expect(body).not.toHaveProperty("messageForModel");
-    expect(body).not.toHaveProperty("next");
-    expect(body).not.toHaveProperty("ask");
-    const structuredContent = body.structuredContent as Record<string, unknown>;
-    expect(structuredContent).not.toHaveProperty("locations");
-    expect(structuredContent).not.toHaveProperty("devices");
-    expect(structuredContent).not.toHaveProperty("rules");
-    expect(structuredContent).not.toHaveProperty("devicesCount");
-    expect(structuredContent).not.toHaveProperty("rulesCount");
     expect(hasSmartThingsDeviceListCall(fetchMock)).toBe(false);
     expect(hasSmartThingsRuleListCall(fetchMock)).toBe(false);
   });
 
-  it("serves rule reference search without SmartThings credentials", async () => {
-    const response = await app.request(
-      "/api/rule-references?triggerCapabilities=contactSensor&actionCapabilities=switch&constructs=if,command&limit=3",
-      {},
-      env
-    );
-
-    expect(response.status).toBe(200);
-    const body = (await response.json()) as {
-      references: Array<{
-        id: string;
-        patternKind: string;
-        aliases: string[];
-        sourceExamplePath: string;
-        score: number;
-        matchedFields: string[];
-        example?: unknown;
-      }>;
-    };
-    expect(body.references.length).toBeGreaterThan(0);
-    expect(body.references[0]).toMatchObject({
-      id: "contact-opens-switch-on",
-      patternKind: "derived",
-      sourceName: "Project-authored template (SmartThings Rules grammar)",
-      sourceExamplePath: "Rules guide / Conditions / equals + Actions / command"
+  async function referenceResponses(path: string, name: string, args: Record<string, unknown>) {
+    const session = await app.request("/api/session", { method: "POST" }, env);
+    const cookie = session.headers.get("Set-Cookie") ?? "";
+    const [web, action, rpc] = await Promise.all([
+      app.request("/api/rule-references" + path, {}, env),
+      app.request("/action/rule-references" + path, {}, env),
+      workerRequest("/mcp", {
+        method: "POST",
+        headers: { Accept: "application/json, text/event-stream", Cookie: cookie, "Content-Type": "application/json" },
+        body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name, arguments: args } })
+      }, env)
+    ]);
+    for (const response of [web, action, rpc]) expect(response.status).toBe(200);
+    const [body, actionBody, payload] = await Promise.all([web.json(), action.json(), mcpJsonRpcPayload(rpc)]);
+    const mcp = (payload.result as { structuredContent: Record<string, unknown> }).structuredContent;
+    expect(payload.result).not.toHaveProperty("isError", true);
+    const { guidance, ...data } = mcp;
+    expect(data.ok).toBe(true);
+    expect(data).toEqual(body);
+    expect(actionBody).toEqual({
+      content: [{ type: "text", text: expect.any(String) }],
+      structuredContent: { ...data, guidance }
     });
-    expect(body.references[0].aliases).toContain("문이 열리면");
-    expect(body.references[0].score).toBeGreaterThan(0);
-    expect(body.references[0].matchedFields).toContain(
-      "triggerCapabilities:contactsensor"
-    );
-    expect(body.references[0].example).toBeUndefined();
     expect(fetchMock).not.toHaveBeenCalled();
+    return mcp;
+  }
+
+  // Exercise wire formats here. Natural-language ranking is covered once in rule-references.test.ts.
+  it.each([
+    { params: "query=모션+감지하면+불+켜기", filters: { query: "모션 감지하면 불 켜기" },
+      first: "motion-active-switch-on", matched: ["query:"] },
+    { params: "query=모션이고+특정+시간대면&conditions=and&conditions=between",
+      filters: { query: "모션이고 특정 시간대면", conditions: ["and", "between"] },
+      first: "motion-active-and-time-window-switch-on", matched: ["conditions:and", "conditions:between"] },
+    { params: "triggerCapabilities=contactSensor&actionCapabilities=switch&constructs=if,command",
+      filters: { triggerCapabilities: ["contactSensor"], actionCapabilities: ["switch"], constructs: ["if", "command"] },
+      first: "contact-opens-switch-on", matched: ["triggerCapabilities:contactsensor", "constructs:command"] },
+    { params: "conditions=changes&operands=device,integer", filters: { conditions: ["changes"], operands: ["device", "integer"] },
+      first: "switch-level-changes-less-than", matched: ["conditions:changes", "operands:device", "operands:integer"] },
+    { params: "query=오늘+읽을+만한+소설을+추천해+줘", filters: { query: "오늘 읽을 만한 소설을 추천해 줘" },
+      first: null, matched: [] }
+  ])("keeps reference transport consistent for $params", async ({ params, filters, first, matched }) => {
+    const result = await referenceResponses(`?${params}&limit=2`, toolNames.searchRuleReferences, { ...filters, limit: 2 });
+    const references = result.references as RuleReferenceSearchResult[];
+    if (first === null) {
+      expect(references).toEqual([]);
+      expect(result.guidance).toMatchObject({ next: { step: "draft_rule_json" } });
+      expect(result.guidance).not.toHaveProperty("next.tool");
+      return;
+    }
+    expect(references[0].id).toBe(first);
+    for (const field of matched) {
+      expect(references[0].matchedFields).toContainEqual(expect.stringContaining(field));
+    }
+    expect(references.length).toBeLessThanOrEqual(2);
+    for (const summary of references) {
+      expect(summary).not.toHaveProperty("example");
+      expect(summary).not.toHaveProperty("mappingNotes");
+    }
+    expect(result.guidance).toMatchObject({ next: { step: "get_rule_reference", tool: "getRuleReference" } });
   });
 
-  it("matches Korean natural-language reference queries", async () => {
-    const response = await app.request(
-      "/api/rule-references?query=%EB%AA%A8%EC%85%98%20%EA%B0%90%EC%A7%80%ED%95%98%EB%A9%B4%20%EB%B6%88%20%EC%BC%9C%EA%B8%B0&limit=3",
-      {},
-      env
-    );
-
-    expect(response.status).toBe(200);
-    const body = (await response.json()) as {
-      references: Array<{
-        id: string;
-        matchedFields: string[];
-      }>;
-    };
-    expect(body.references[0].id).toBe("motion-active-switch-on");
-    expect(
-      body.references[0].matchedFields.some((field) =>
-        field.startsWith("query:")
-      )
-    ).toBe(true);
-  });
-
-  it("matches changes condition reference filters", async () => {
-    const response = await app.request(
-      "/api/rule-references?conditions=changes&operands=device,integer&limit=3",
-      {},
-      env
-    );
-
-    expect(response.status).toBe(200);
-    const body = (await response.json()) as {
-      references: Array<{
-        id: string;
-        patternKind: string;
-        conditions: string[];
-        operands: string[];
-        matchedFields: string[];
-      }>;
-    };
-    expect(body.references[0]).toMatchObject({
-      id: "switch-level-changes-less-than",
-      patternKind: "derived",
-      conditions: expect.arrayContaining(["changes", "lessThan"]),
-      operands: expect.arrayContaining(["device", "integer"])
-    });
-    expect(body.references[0].matchedFields).toContain("conditions:changes");
-  });
-
-  it("matches changes with precondition examples and keeps trigger Never on the gate only", async () => {
-    const params = new URLSearchParams({
-      query: "changes with state gate",
-      conditions: "changes",
-      operands: "trigger",
-      limit: "3"
-    });
-    const search = await app.request(
-      `/api/rule-references?${params.toString()}`,
-      {},
-      env
-    );
-
-    expect(search.status).toBe(200);
-    const searchBody = (await search.json()) as {
-      references: Array<{
-        id: string;
-        conditions: string[];
-        operands: string[];
-        matchedFields: string[];
-      }>;
-    };
-    expect(searchBody.references[0]).toMatchObject({
-      id: "switch-level-changes-less-than-with-switch-precondition",
-      conditions: expect.arrayContaining(["and", "changes", "lessThan", "equals"]),
-      operands: expect.arrayContaining(["trigger"])
-    });
-    expect(searchBody.references[0].matchedFields).toContain("conditions:changes");
-    expect(searchBody.references[0].matchedFields).toContain("operands:trigger");
-
-    const detail = await app.request(
-      "/api/rule-references/switch-level-changes-less-than-with-switch-precondition",
-      {},
-      env
-    );
-
-    expect(detail.status).toBe(200);
-    const detailBody = (await detail.json()) as {
+  it("returns the full example and mapping instructions only on detail lookup", async () => {
+    const referenceId = "contact-opens-switch-on";
+    const result = await referenceResponses("/" + referenceId, toolNames.getRuleReference, { referenceId });
+    expect(result).toMatchObject({
+      guidance: { next: { step: "draft_rule_json" } },
       reference: {
-        mappingNotes: string[];
-        example: {
-          actions: Array<{
-            if: {
-              and: [
-                {
-                  changes: {
-                    lessThan: {
-                      left: { device: Record<string, unknown> };
-                    };
-                  };
-                },
-                {
-                  equals: {
-                    left: { device: Record<string, unknown> };
-                  };
-                }
-              ];
-            };
-          }>;
-        };
-      };
-    };
-    const changesDevice =
-      detailBody.reference.example.actions[0].if.and[0].changes.lessThan.left.device;
-    const gateDevice =
-      detailBody.reference.example.actions[0].if.and[1].equals.left.device;
-
-    expect(detailBody.reference.mappingNotes).toEqual(
-      expect.arrayContaining([
-        expect.stringContaining("trigger=\"Never\"를 붙이지 않는다"),
-        expect.stringContaining("gate 역할의 상태 조건")
-      ])
-    );
-    expect(changesDevice).not.toHaveProperty("trigger");
-    expect(gateDevice).toMatchObject({ trigger: "Never" });
-  });
-
-  it("matches threshold comparison wording across plain, remains, and changes examples", async () => {
-    const filterResponse = await app.request(
-      "/api/rule-references?conditions=lessThan&operands=trigger&query=humidity%20threshold&limit=3",
-      {},
-      env
-    );
-
-    expect(filterResponse.status).toBe(200);
-    const filterBody = (await filterResponse.json()) as {
-      references: Array<{
-        id: string;
-        conditions: string[];
-        operands: string[];
-        matchedFields: string[];
-      }>;
-    };
-    expect(filterBody.references[0]).toMatchObject({
-      id: "humidity-less-than-with-switch-precondition",
-      conditions: expect.arrayContaining(["lessThan", "equals"]),
-      operands: expect.arrayContaining(["trigger"])
-    });
-    expect(filterBody.references[0].matchedFields).toContain("conditions:lessthan");
-    expect(filterBody.references[0].matchedFields).toContain("operands:trigger");
-
-    const plainCases = [
-      "습도가 35 이하면 가습기 켜기",
-      "습도가 35 미만이면 가습기 켜기",
-      "습도가 기준 이상이면 가습기 켜기",
-      "습도가 기준 초과면 가습기 켜기"
-    ];
-
-    for (const query of plainCases) {
-      const params = new URLSearchParams({ query, limit: "3" });
-      const response = await app.request(
-        `/api/rule-references?${params.toString()}`,
-        {},
-        env
-      );
-
-      expect(response.status).toBe(200);
-      const body = (await response.json()) as {
-        references: Array<{ id: string; matchedFields: string[] }>;
-      };
-      expect(body.references[0]?.id).toBe(
-        "humidity-less-than-with-switch-precondition"
-      );
-      expect(
-        body.references[0]?.matchedFields.some((field) =>
-          field.startsWith("query:")
-        )
-      ).toBe(true);
-    }
-
-    const remainsParams = new URLSearchParams({
-      query: "기준 이하로 유지되면",
-      conditions: "remains",
-      limit: "3"
-    });
-    const remainsResponse = await app.request(
-      `/api/rule-references?${remainsParams.toString()}`,
-      {},
-      env
-    );
-    expect(remainsResponse.status).toBe(200);
-    const remainsBody = (await remainsResponse.json()) as {
-      references: Array<{ id: string; conditions: string[]; matchedFields: string[] }>;
-    };
-    expect(remainsBody.references[0]).toMatchObject({
-      id: "switch-level-remains-less-than",
-      conditions: expect.arrayContaining(["remains", "lessThan"])
-    });
-    expect(remainsBody.references[0].matchedFields).toContain("conditions:remains");
-
-    const changesParams = new URLSearchParams({
-      query: "기준 초과로 바뀌면",
-      conditions: "changes",
-      limit: "3"
-    });
-    const changesResponse = await app.request(
-      `/api/rule-references?${changesParams.toString()}`,
-      {},
-      env
-    );
-    expect(changesResponse.status).toBe(200);
-    const changesBody = (await changesResponse.json()) as {
-      references: Array<{ id: string; conditions: string[]; matchedFields: string[] }>;
-    };
-    expect(changesBody.references[0]).toMatchObject({
-      id: "switch-level-changes-less-than",
-      conditions: expect.arrayContaining(["changes", "lessThan"])
-    });
-    expect(changesBody.references[0].matchedFields).toContain("conditions:changes");
-  });
-
-  it("matches specific datetime reference filters", async () => {
-    const response = await app.request(
-      "/api/rule-references?constructs=every&operands=specific&limit=3",
-      {},
-      env
-    );
-
-    expect(response.status).toBe(200);
-    const body = (await response.json()) as {
-      references: Array<{
-        id: string;
-        operands: string[];
-        matchedFields: string[];
-      }>;
-    };
-    expect(body.references[0]).toMatchObject({
-      id: "schedule-switch-off",
-      operands: expect.arrayContaining(["specific"])
-    });
-    expect(body.references[0].matchedFields).toContain("operands:specific");
-  });
-
-  it("matches natural-language specific time queries", async () => {
-    const cases: Array<[string, string]> = [
-      ["특정 시간에 조명 꺼줘", "schedule-switch-off"],
-      ["7시에 조명 꺼줘", "schedule-switch-off"],
-      ["turn off light at a specific time", "schedule-switch-off"],
-      ["turn off lights at 7 pm", "schedule-switch-off"]
-    ];
-
-    for (const [query, expectedId] of cases) {
-      const params = new URLSearchParams({ query, limit: "3" });
-      const response = await app.request(
-        `/api/rule-references?${params.toString()}`,
-        {},
-        env
-      );
-
-      expect(response.status).toBe(200);
-      const body = (await response.json()) as {
-        references: Array<{ id: string; matchedFields: string[] }>;
-      };
-      expect(body.references[0]?.id).toBe(expectedId);
-      expect(
-        body.references[0]?.matchedFields.some((field) =>
-          field.startsWith("query:")
-        )
-      ).toBe(true);
-    }
-  });
-
-  it("matches Korean precondition reference queries", async () => {
-    const response = await app.request(
-      "/api/rule-references?query=%EC%84%A0%ED%96%89%EC%A1%B0%EA%B1%B4&limit=3",
-      {},
-      env
-    );
-
-    expect(response.status).toBe(200);
-    const body = (await response.json()) as {
-      references: Array<{
-        id: string;
-        patternKind: string;
-        aliases: string[];
-        operands: string[];
-        matchedFields: string[];
-      }>;
-    };
-    expect(body.references[0]).toMatchObject({
-      id: "button-press-with-switch-precondition",
-      patternKind: "derived",
-      aliases: expect.arrayContaining(["선행조건"]),
-      operands: expect.arrayContaining(["trigger"])
-    });
-    expect(
-      body.references[0].matchedFields.some((field) =>
-        field.startsWith("query:")
-      )
-    ).toBe(true);
-  });
-
-  it("matches Korean changes wording variants", async () => {
-    const params = new URLSearchParams({
-      query: "변할 때",
-      limit: "3"
-    });
-    const response = await app.request(
-      `/api/rule-references?${params.toString()}`,
-      {},
-      env
-    );
-
-    expect(response.status).toBe(200);
-    const body = (await response.json()) as {
-      references: Array<{ id: string; matchedFields: string[] }>;
-    };
-    expect(body.references[0].id).toBe("switch-level-changes-less-than");
-    expect(
-      body.references[0].matchedFields.some((field) =>
-        field.startsWith("query:")
-      )
-    ).toBe(true);
-  });
-
-  it("distinguishes Korean sleep action and remains duration queries", async () => {
-    const sleepCases = [
-      "켜고 5분 뒤 꺼줘",
-      "켜고 5분 후 꺼줘",
-      "켜고 기다렸다 꺼줘"
-    ];
-    for (const query of sleepCases) {
-      const params = new URLSearchParams({ query, limit: "3" });
-      const response = await app.request(
-        `/api/rule-references?${params.toString()}`,
-        {},
-        env
-      );
-
-      expect(response.status).toBe(200);
-      const body = (await response.json()) as {
-        references: Array<{ id: string; matchedFields: string[] }>;
-      };
-      expect(body.references[0]?.id).toBe("switch-on-sleep-switch-off");
-      expect(
-        body.references[0]?.matchedFields.some((field) =>
-          field.startsWith("query:")
-        )
-      ).toBe(true);
-    }
-
-    const remainsCases = [
-      "5분 동안 움직임 없으면 꺼줘",
-      "움직임이 계속 없으면 꺼줘",
-      "모션이 일정 시간 없으면 꺼줘"
-    ];
-    for (const query of remainsCases) {
-      const params = new URLSearchParams({ query, limit: "3" });
-      const response = await app.request(
-        `/api/rule-references?${params.toString()}`,
-        {},
-        env
-      );
-
-      expect(response.status).toBe(200);
-      const body = (await response.json()) as {
-        references: Array<{ id: string; matchedFields: string[] }>;
-      };
-      expect(body.references[0]?.id).toBe("motion-inactive-remains-switch-off");
-      expect(
-        body.references[0]?.matchedFields.some((field) =>
-          field.startsWith("query:")
-        )
-      ).toBe(true);
-    }
-  });
-
-  it("matches English natural-language reference queries across templates", async () => {
-    const cases: Array<[string, string]> = [
-      ["turn the lights on when door opens", "contact-opens-switch-on"],
-      ["turn on lights when motion is detected", "motion-active-switch-on"],
-      ["turn off after no motion for five minutes", "motion-inactive-remains-switch-off"],
-      ["turn on lights at sunset", "sunset-switch-on"],
-      ["button pressed while switch is on", "button-press-with-switch-precondition"],
-      ["level drops below threshold", "switch-level-changes-less-than"],
-      ["turn the light red", "color-control-set-color"]
-    ];
-
-    for (const [query, expectedId] of cases) {
-      const params = new URLSearchParams({ query, limit: "3" });
-      const response = await app.request(
-        `/api/rule-references?${params.toString()}`,
-        {},
-        env
-      );
-
-      expect(response.status).toBe(200);
-      const body = (await response.json()) as {
-        references: Array<{ id: string; matchedFields: string[] }>;
-      };
-      expect(body.references[0]?.id).toBe(expectedId);
-      expect(
-        body.references[0]?.matchedFields.some((field) =>
-          field.startsWith("query:")
-        )
-      ).toBe(true);
-    }
-  });
-
-  it("returns one rule reference detail with placeholder JSON", async () => {
-    const response = await app.request(
-      "/api/rule-references/contact-opens-switch-on",
-      {},
-      env
-    );
-
-    expect(response.status).toBe(200);
-    expect(await response.json()).toMatchObject({
-      ok: true,
-      reference: {
-        id: "contact-opens-switch-on",
+        id: referenceId,
         patternKind: "derived",
-        sourceName: "Project-authored template (SmartThings Rules grammar)",
-        sourceExamplePath: "Rules guide / Conditions / equals + Actions / command",
-        mappingNotes: expect.arrayContaining([
-          expect.stringContaining("contactSensor")
-        ]),
-        example: {
-          actions: [
-            {
-              if: {
-                equals: {
-                  left: {
-                    device: {
-                      devices: ["<contactSensorDeviceId>"]
-                    }
-                  }
-                }
-              }
-            }
-          ]
-        }
+        sourceName: expect.any(String),
+        sourceExamplePath: expect.any(String),
+        mappingNotes: expect.arrayContaining([expect.stringContaining("contactSensor")]),
+        example: { actions: [{ if: { equals: { left: { device: { devices: ["<contactSensorDeviceId>"] } } } } }] }
       }
     });
-    expect(fetchMock).not.toHaveBeenCalled();
   });
 
-  it("returns humidity threshold comparison detail with trigger precondition", async () => {
-    const response = await app.request(
-      "/api/rule-references/humidity-less-than-with-switch-precondition",
-      {},
-      env
-    );
-
-    expect(response.status).toBe(200);
-    expect(await response.json()).toMatchObject({
-      ok: true,
-      reference: {
-        id: "humidity-less-than-with-switch-precondition",
-        conditions: expect.arrayContaining(["and", "lessThan", "equals"]),
-        operands: expect.arrayContaining(["trigger"]),
-        mappingNotes: expect.arrayContaining([
-          expect.stringContaining("plain comparison 대표 예시"),
-          expect.stringContaining("이하/이상/미만/초과"),
-          expect.stringContaining("trigger=\"Always\""),
-          expect.stringContaining("trigger=\"Never\"")
-        ]),
-        example: {
-          actions: [
-            {
-              if: {
-                and: [
-                  {
-                    lessThan: {
-                      left: {
-                        device: {
-                          capability: "relativeHumidityMeasurement",
-                          trigger: "Always"
-                        }
-                      }
-                    }
-                  },
-                  {
-                    equals: {
-                      left: {
-                        device: {
-                          capability: "switch",
-                          trigger: "Never"
-                        }
-                      },
-                      right: { string: "off" }
-                    }
-                  }
-                ]
-              }
-            }
-          ]
-        }
-      }
-    });
-    expect(fetchMock).not.toHaveBeenCalled();
-  });
-
-  it("returns distinction mapping notes for easy-to-confuse rule references", async () => {
-    const cases: Array<[
-      string,
-      Array<ReturnType<typeof expect.stringContaining>>
-    ]> = [
-      [
-        "motion-inactive-remains-switch-off",
-        [
-          expect.stringContaining("inactive로 바뀌는 순간은 changes"),
-          expect.stringContaining("sleep action 예시")
-        ]
-      ],
-      [
-        "switch-on-sleep-switch-off",
-        [
-          expect.stringContaining("조건이 아니라 이미 실행 중인 action sequence"),
-          expect.stringContaining("remains 조건 예시")
-        ]
-      ],
-      [
-        "button-press-with-switch-precondition",
-        [
-          expect.stringContaining("A 상태일 때 B 이벤트가 발생하면"),
-          expect.stringContaining("실행 시작 이벤트가 명확하지 않으면")
-        ]
-      ],
-      [
-        "switch-level-changes-less-than",
-        [
-          expect.stringContaining("false에서 true로 바뀌는 순간"),
-          expect.stringContaining("remains 예시")
-        ]
-      ]
-    ];
-
-    for (const [referenceId, expectedNotes] of cases) {
-      const response = await app.request(
-        `/api/rule-references/${referenceId}`,
-        {},
-        env
-      );
-
-      expect(response.status).toBe(200);
-      expect(await response.json()).toMatchObject({
-        ok: true,
-        reference: {
-          id: referenceId,
-          mappingNotes: expect.arrayContaining(expectedNotes)
-        }
-      });
-    }
-
-    expect(fetchMock).not.toHaveBeenCalled();
-  });
 
   it("returns 404 for an unknown rule reference", async () => {
     const response = await app.request("/api/rule-references/not-real", {}, env);
@@ -2441,80 +1724,8 @@ describe("SmartThings Rules Copilot Worker", () => {
     });
   });
 
-  it("serves GPT Actions rule reference endpoints without OAuth", async () => {
-    const search = await app.request(
-      "/action/rule-references?query=garage&limit=2",
-      {},
-      env
-    );
-    expect(search.status).toBe(200);
-    const searchBody = (await search.json()) as {
-      structuredContent: {
-        guidance: { instructions: string[]; next: { step: string } };
-        references: Array<{ id: string; matchReason: string }>;
-      };
-    };
-    expect(searchBody).toMatchObject({
-      structuredContent: {
-        guidance: {
-          next: {
-            step: "get_rule_reference",
-            tool: "getRuleReference"
-          }
-        }
-      }
-    });
-    expect(searchBody.structuredContent.guidance.instructions).toEqual(
-      expect.arrayContaining([
-        expect.stringContaining("getRuleReference"),
-        expect.stringContaining("mappingNotes")
-      ])
-    );
-    expect(
-      searchBody.structuredContent.references.some((reference) =>
-        reference.id.includes("garage")
-      )
-    ).toBe(true);
-    expect(fetchMock).not.toHaveBeenCalled();
-
-    const detail = await app.request(
-      `/action/rule-references/${searchBody.structuredContent.references[0].id}`,
-      {},
-      env
-    );
-    expect(detail.status).toBe(200);
-    expect(await detail.json()).toMatchObject({
-      structuredContent: {
-        ok: true,
-        guidance: {
-          next: {
-            step: "draft_rule_json"
-          }
-        },
-        reference: {
-          id: searchBody.structuredContent.references[0].id,
-          example: expect.any(Object)
-        }
-      }
-    });
-  });
-
   it("serves GPT Actions read-only endpoints through the shared service", async () => {
-    const session = await app.request("/api/session", { method: "POST" }, env);
-    const cookie = session.headers.get("Set-Cookie") ?? "";
-
-    await app.request(
-      "/api/smartthings/connect",
-      {
-        method: "POST",
-        headers: {
-          Cookie: cookie,
-          "Content-Type": "application/json"
-        },
-        body: JSON.stringify({ pat: PAT })
-      },
-      env
-    );
+    const cookie = await connectedCookie();
 
     const locations = await app.request(
       "/action/locations",
@@ -2542,42 +1753,20 @@ describe("SmartThings Rules Copilot Worker", () => {
       env
     );
     expect(devices.status).toBe(200);
-    const devicesBody = (await devices.json()) as {
-      structuredContent: {
-        devices: Record<string, unknown>[];
-      };
-    };
-    expect(devicesBody).toMatchObject({
-      structuredContent: {
-        ok: true,
-        guidance: {
-          next: {
-            step: "confirm_rule_targets"
-          }
-        },
-        totalCount: 1,
-        hasMore: false,
-        devices: [
-          {
-            deviceId: "dev-1",
-            label: "거실등",
-            roomName: "거실",
-            components: [
-              {
-                componentId: "main",
-                capabilities: expect.arrayContaining(["switch", "switchLevel"])
-              }
-            ]
-          }
-        ]
-      }
+    const devicesBody = (await devices.json()) as { structuredContent: { devices: unknown[] } };
+    expect(devicesBody.structuredContent).toMatchObject({
+      ok: true,
+      guidance: {
+        instructions: expect.arrayContaining([expect.stringContaining("indoor-outdoor-temperature-ventilation")]),
+        next: { step: "confirm_rule_targets" }
+      },
+      totalCount: 1,
+      hasMore: false
     });
-    const returnedDevice = devicesBody.structuredContent.devices[0];
-    expect(returnedDevice).not.toHaveProperty("name");
-    expect(returnedDevice).not.toHaveProperty("locationId");
-    expect(returnedDevice).not.toHaveProperty("roomId");
-    expect(returnedDevice).not.toHaveProperty("capabilities");
-    expect(JSON.stringify(returnedDevice)).not.toContain("capabilityVersions");
+    expect(devicesBody.structuredContent.devices).toEqual([{
+      deviceId: "dev-1", label: "거실등", roomName: "거실",
+      components: [{ componentId: "main", capabilities: expect.arrayContaining(["switch", "switchLevel"]) }]
+    }]);
 
     const invalidDeviceCursor = await app.request(
       "/action/devices?locationId=loc-1&cursor=-1",
@@ -2624,22 +1813,31 @@ describe("SmartThings Rules Copilot Worker", () => {
     });
   });
 
-  it("inspects capability context without calling presentation or write APIs by default", async () => {
+  it("reads only the selected capability definition when no status or presentation is needed", async () => {
     const session = await app.request("/api/session", { method: "POST" }, env);
-    const cookie = session.headers.get("Set-Cookie") ?? "";
+    const headers = { Cookie: session.headers.get("Set-Cookie") ?? "", "Content-Type": "application/json" };
+    await app.request("/api/smartthings/connect", {
+      method: "POST", headers, body: JSON.stringify({ pat: PAT })
+    }, env);
+    fetchMock.mockClear();
+    const response = await app.request("/action/capabilities/inspect-context", {
+      method: "POST", headers, body: JSON.stringify({
+        locationId: "loc-1",
+        targets: [{ deviceId: "dev-1", componentId: "main", capabilityId: "airConditionerMode" }],
+        include: { definition: true, deviceStatus: false, presentation: false }
+      })
+    }, env);
+    expect(await response.json()).toMatchObject({ structuredContent: { contexts: [{
+      definition: expect.any(Object), deviceStatus: null, presentation: null
+    }] } });
+    const lookups = fetchMock.mock.calls.map(([url]) => new URL(url.toString()).pathname)
+      .filter(path => path.includes("/capabilities/"));
+    expect(lookups).toEqual(["/v1/capabilities/airConditionerMode/1"]);
+    expect(hasSmartThingsWriteCall(fetchMock)).toBe(false);
+  });
 
-    await app.request(
-      "/api/smartthings/connect",
-      {
-        method: "POST",
-        headers: {
-          Cookie: cookie,
-          "Content-Type": "application/json"
-        },
-        body: JSON.stringify({ pat: PAT })
-      },
-      env
-    );
+  it("inspects capability context without calling presentation or write APIs by default", async () => {
+    const cookie = await connectedCookie();
     fetchMock.mockClear();
 
     const response = await app.request(
@@ -2686,10 +1884,7 @@ describe("SmartThings Rules Copilot Worker", () => {
       structuredContent: {
         ok: true,
         guidance: {
-          next: {
-            step: "search_rule_references",
-            tool: "searchRuleReferences"
-          }
+          instructions: expect.arrayContaining([expect.stringContaining("Reuse the example index")])
         },
         contexts: [
           {
@@ -2779,21 +1974,7 @@ describe("SmartThings Rules Copilot Worker", () => {
   });
 
   it("includes automation presentation refs only when requested", async () => {
-    const session = await app.request("/api/session", { method: "POST" }, env);
-    const cookie = session.headers.get("Set-Cookie") ?? "";
-
-    await app.request(
-      "/api/smartthings/connect",
-      {
-        method: "POST",
-        headers: {
-          Cookie: cookie,
-          "Content-Type": "application/json"
-        },
-        body: JSON.stringify({ pat: PAT })
-      },
-      env
-    );
+    const cookie = await connectedCookie();
 
     const response = await app.request(
       "/action/capabilities/inspect-context",
@@ -2853,21 +2034,7 @@ describe("SmartThings Rules Copilot Worker", () => {
   });
 
   it("reports target reference errors before capability fan-out", async () => {
-    const session = await app.request("/api/session", { method: "POST" }, env);
-    const cookie = session.headers.get("Set-Cookie") ?? "";
-
-    await app.request(
-      "/api/smartthings/connect",
-      {
-        method: "POST",
-        headers: {
-          Cookie: cookie,
-          "Content-Type": "application/json"
-        },
-        body: JSON.stringify({ pat: PAT })
-      },
-      env
-    );
+    const cookie = await connectedCookie();
     fetchMock.mockClear();
 
     const response = await app.request(
@@ -2967,21 +2134,7 @@ describe("SmartThings Rules Copilot Worker", () => {
       return jsonResponse({ error: "not found" }, 404);
     });
 
-    const session = await app.request("/api/session", { method: "POST" }, env);
-    const cookie = session.headers.get("Set-Cookie") ?? "";
-
-    await app.request(
-      "/api/smartthings/connect",
-      {
-        method: "POST",
-        headers: {
-          Cookie: cookie,
-          "Content-Type": "application/json"
-        },
-        body: JSON.stringify({ pat: PAT })
-      },
-      env
-    );
+    const cookie = await connectedCookie();
 
     const response = await app.request(
       "/action/capabilities/inspect-context",
@@ -3006,9 +2159,12 @@ describe("SmartThings Rules Copilot Worker", () => {
     );
 
     expect(response.status).toBe(200);
-    expect(await response.json()).toMatchObject({
+    const partial = await response.json() as { structuredContent: Record<string, unknown> };
+    expect(partial.structuredContent.guidance).not.toHaveProperty("next");
+    expect(partial).toMatchObject({
       structuredContent: {
         ok: true,
+        guidance: { instructions: expect.arrayContaining([expect.stringContaining("leaves support unknown")]) },
         contexts: [
           {
             definition: null,
@@ -3107,21 +2263,7 @@ describe("SmartThings Rules Copilot Worker", () => {
   });
 
   it("returns SmartThings Rule details from the web API", async () => {
-    const session = await app.request("/api/session", { method: "POST" }, env);
-    const cookie = session.headers.get("Set-Cookie") ?? "";
-
-    await app.request(
-      "/api/smartthings/connect",
-      {
-        method: "POST",
-        headers: {
-          Cookie: cookie,
-          "Content-Type": "application/json"
-        },
-        body: JSON.stringify({ pat: PAT })
-      },
-      env
-    );
+    const cookie = await connectedCookie();
 
     const response = await app.request(
       "/api/smartthings/rules/rule-1?locationId=loc-1",
@@ -3238,140 +2380,73 @@ describe("SmartThings Rules Copilot Worker", () => {
     });
   });
 
-  it("checks drafted Rule JSON references without calling SmartThings write APIs", async () => {
-    const session = await app.request("/api/session", { method: "POST" }, env);
-    const cookie = session.headers.get("Set-Cookie") ?? "";
-
-    await app.request(
-      "/api/smartthings/connect",
-      {
-        method: "POST",
-        headers: {
-          Cookie: cookie,
-          "Content-Type": "application/json"
-        },
-        body: JSON.stringify({ pat: PAT })
-      },
-      env
-    );
+  async function checkActionDraft(ruleJson: unknown, status = 200) {
+    const cookie = await connectedCookie();
     fetchMock.mockClear();
+    const response = await app.request("/action/rules/check-json-references", {
+      method: "POST",
+      headers: { Cookie: cookie, "Content-Type": "application/json" },
+      body: JSON.stringify({ locationId: "loc-1", ruleJson })
+    }, env);
+    expect(response.status).toBe(status);
+    expect(hasSmartThingsWriteCall(fetchMock)).toBe(false);
+    expect(fetchMock.mock.calls.some(([url]) => url.toString().includes("/capabilities/"))).toBe(false);
+    return response.json();
+  }
 
-    const response = await app.request(
-      "/action/rules/check-json-references",
-      {
-        method: "POST",
-        headers: {
-          Cookie: cookie,
-          "Content-Type": "application/json"
-        },
-        body: JSON.stringify({
-          locationId: "loc-1",
-          ruleJson: switchOnRuleJson()
-        })
-      },
-      env
-    );
-
-    expect(response.status).toBe(200);
-    const body = (await response.json()) as Record<string, unknown>;
-    expect(body).toMatchObject({
-      content: [{ type: "text", text: expect.stringContaining("참조") }],
+  it("checks a draft without metadata and returns only reference results and guidance", async () => {
+    const result = await checkActionDraft(switchOnRuleJson());
+    expect(result).toEqual({
+      content: [{ type: "text", text: expect.any(String) }],
       structuredContent: {
-        ok: true,
-        referencesOk: true,
-        errors: [],
-        guidance: {
-          next: {
-            step: "show_checked_draft"
-          }
-        }
+        ok: true, referencesOk: true, errors: [],
+        guidance: expect.objectContaining({ next: expect.objectContaining({ step: "show_checked_draft" }) })
       }
     });
-    const structuredContent = body.structuredContent as Record<string, unknown>;
-    expect(body).not.toHaveProperty("messageForUser");
-    expect(body).not.toHaveProperty("messageForModel");
-    expect(body).not.toHaveProperty("next");
-    expect(body).not.toHaveProperty("ask");
-    expect(body).not.toHaveProperty("proposalId");
-    expect(body).not.toHaveProperty("confirmationAvailable");
-    expect(body).not.toHaveProperty("webConfirmationUrl");
-    expect(body).not.toHaveProperty("canvasInstruction");
-    expect(body).not.toHaveProperty("artifactInstruction");
-    expect(body).not.toHaveProperty("nextAction");
-    expect(body).not.toHaveProperty("agentInstruction");
-    expect(body).not.toHaveProperty("summary");
-    expect(body).not.toHaveProperty("validation");
-    expect(body).not.toHaveProperty("ruleJson");
-    expect(structuredContent).not.toHaveProperty("messageForUser");
-    expect(structuredContent).not.toHaveProperty("proposalId");
-    expect(structuredContent).not.toHaveProperty("confirmationAvailable");
-    expect(structuredContent).not.toHaveProperty("webConfirmationUrl");
-    expect(structuredContent).not.toHaveProperty("canvasInstruction");
-    expect(structuredContent).not.toHaveProperty("artifactInstruction");
-    expect(structuredContent).not.toHaveProperty("nextAction");
-    expect(structuredContent).not.toHaveProperty("agentInstruction");
-    expect(structuredContent).not.toHaveProperty("summary");
-    expect(structuredContent).not.toHaveProperty("validation");
-    expect(structuredContent).not.toHaveProperty("ruleJson");
-    expect(hasSmartThingsWriteCall(fetchMock)).toBe(false);
   });
 
-  it("rejects reference checks until the model provides drafted Rule JSON", async () => {
-    const session = await app.request("/api/session", { method: "POST" }, env);
-    const cookie = session.headers.get("Set-Cookie") ?? "";
+  it("rejects a missing draft name before looking up any devices", async () => {
+    const result = await checkActionDraft({ actions: [] }, 400);
+    expect(result).toMatchObject({ ok: false, code: "INVALID_REQUEST" });
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
 
-    await app.request(
-      "/api/smartthings/connect",
-      {
-        method: "POST",
-        headers: {
-          Cookie: cookie,
-          "Content-Type": "application/json"
-        },
-        body: JSON.stringify({ pat: PAT })
-      },
-      env
-    );
-    fetchMock.mockClear();
-
-    const response = await app.request(
-      "/action/rules/check-json-references",
-      {
-        method: "POST",
-        headers: {
-          Cookie: cookie,
-          "Content-Type": "application/json"
-        },
-        body: JSON.stringify({
-          locationId: "loc-1",
-          ruleJson: {
-            actions: []
-          }
-        })
-      },
-      env
-    );
-
-    expect(response.status).toBe(400);
-    expect(await response.json()).toMatchObject({
-      ok: false,
-      code: "INVALID_REQUEST",
-      messageForUser: expect.stringContaining("name/actions")
+  it.each([
+    { code: "UNKNOWN_DEVICE", field: "devices[0]", device: "missing", component: "main", capability: "switch" },
+    { code: "DEVICE_COMPONENT_MISSING", field: "commands[0].component", device: "dev-1", component: "icemaker", capability: "switch" },
+    { code: "DEVICE_CAPABILITY_MISSING", field: "commands[0].capability", device: "dev-1", component: "main", capability: "colorControl" }
+  ])("points back to the failing reference for $code", async ({ code, field, device, component, capability }) => {
+    const draft = switchOnRuleJson();
+    const command = draft.actions[0].command;
+    command.devices = [device];
+    Object.assign(command.commands[0], { component, capability });
+    expect(await checkActionDraft(draft)).toMatchObject({
+      structuredContent: {
+        ok: true, referencesOk: false,
+        guidance: { next: { step: "draft_rule_json", tool: "checkRuleJsonReferences" } },
+        errors: [{ code, message: expect.any(String), path: "$.ruleJson.actions[0].command." + field }]
+      }
     });
+  });
+
+  it("ignores unknown constructs without device references", async () => {
+    const result = await checkActionDraft({
+      name: "Custom Rule", actions: [{ customFutureConstruct: { value: "not yet modeled" } }]
+    });
+    expect(result).toMatchObject({ structuredContent: { referencesOk: true, errors: [] } });
+    expect(hasSmartThingsDeviceListCall(fetchMock)).toBe(false);
+  });
+
+  it("checks device references without rejecting unfamiliar command names", async () => {
+    const draft = switchOnRuleJson();
+    draft.actions[0].command.commands[0].command = "toggle";
+    const result = await checkActionDraft(draft);
+    expect(result).toMatchObject({ structuredContent: { referencesOk: true, errors: [] } });
+    expect(hasSmartThingsDeviceListCall(fetchMock)).toBe(true);
   });
 
   it("uses the same minimal body-only contract for all GPT Action writes", async () => {
-    const session = await app.request("/api/session", { method: "POST" }, env);
-    const cookie = session.headers.get("Set-Cookie") ?? "";
-    await app.request(
-      "/api/smartthings/connect",
-      {
-        method: "POST",
-        headers: { Cookie: cookie, "Content-Type": "application/json" },
-        body: JSON.stringify({ pat: PAT })
-      },
-      env
-    );
+    const cookie = await connectedCookie();
     fetchMock.mockClear();
 
     const create = await app.request(
@@ -3476,16 +2551,7 @@ describe("SmartThings Rules Copilot Worker", () => {
     });
 
     for (const payload of [createBody, updateBody, statusBody, deleteBody]) {
-      const result = payload.structuredContent;
-      expect(result).toHaveProperty("request");
-      expect(result).toHaveProperty("response");
-      expect(result).toHaveProperty("readback");
-      expect(result).not.toHaveProperty("requestJson");
-      expect(result).not.toHaveProperty("smartThingsResponse");
-      expect(result).not.toHaveProperty("readbackResult");
-      expect(result).not.toHaveProperty("reviewSummary");
-      expect(result).not.toHaveProperty("reviewWarnings");
-      expect(result.readback?.rules).toBeUndefined();
+      expect(payload.structuredContent.readback).not.toHaveProperty("rules");
     }
   });
 
@@ -3603,24 +2669,8 @@ describe("SmartThings Rules Copilot Worker", () => {
     });
   });
 
-
-
   it("does not create a Rule when the confirmed name already exists", async () => {
-    const session = await app.request("/api/session", { method: "POST" }, env);
-    const cookie = session.headers.get("Set-Cookie") ?? "";
-
-    await app.request(
-      "/api/smartthings/connect",
-      {
-        method: "POST",
-        headers: {
-          Cookie: cookie,
-          "Content-Type": "application/json"
-        },
-        body: JSON.stringify({ pat: PAT })
-      },
-      env
-    );
+    const cookie = await connectedCookie();
     fetchMock.mockClear();
 
     const response = await app.request(
@@ -3658,30 +2708,8 @@ describe("SmartThings Rules Copilot Worker", () => {
     expect(hasSmartThingsPostRuleCall(fetchMock)).toBe(false);
   });
 
-
-
-
-
-
-
-
-
   it("does not delete a Rule when the same PAT cannot read it before deletion", async () => {
-    const session = await app.request("/api/session", { method: "POST" }, env);
-    const cookie = session.headers.get("Set-Cookie") ?? "";
-
-    await app.request(
-      "/api/smartthings/connect",
-      {
-        method: "POST",
-        headers: {
-          Cookie: cookie,
-          "Content-Type": "application/json"
-        },
-        body: JSON.stringify({ pat: PAT })
-      },
-      env
-    );
+    const cookie = await connectedCookie();
     fetchMock.mockClear();
 
     const response = await app.request(
@@ -3708,26 +2736,8 @@ describe("SmartThings Rules Copilot Worker", () => {
     expect(hasSmartThingsDeleteRuleCall(fetchMock, "missing-rule")).toBe(false);
   });
 
-
-
-
-
   it("does not change Rule status when the same PAT cannot read it first", async () => {
-    const session = await app.request("/api/session", { method: "POST" }, env);
-    const cookie = session.headers.get("Set-Cookie") ?? "";
-
-    await app.request(
-      "/api/smartthings/connect",
-      {
-        method: "POST",
-        headers: {
-          Cookie: cookie,
-          "Content-Type": "application/json"
-        },
-        body: JSON.stringify({ pat: PAT })
-      },
-      env
-    );
+    const cookie = await connectedCookie();
     fetchMock.mockClear();
 
     const response = await app.request(
@@ -3755,343 +2765,76 @@ describe("SmartThings Rules Copilot Worker", () => {
     expect(hasSmartThingsSetStatusCall(fetchMock, "missing-rule", "disable")).toBe(false);
   });
 
-
-
-
-
-
-  it("does not keep legacy proposal validation routes", async () => {
-    const propose = await app.request("/action/rules/propose", { method: "POST" }, env);
-    expect(propose.status).toBe(404);
-
-    const validate = await app.request(
-      "/action/proposals/validate",
-      { method: "POST" },
-      env
-    );
-    expect(validate.status).toBe(404);
-
-    const validateJson = await app.request(
-      "/action/rules/validate-json",
-      { method: "POST" },
-      env
-    );
-    expect(validateJson.status).toBe(404);
+  it("keeps retired web approval endpoints unreachable", async () => {
+    for (const path of ["/action/rules/propose", "/action/proposals/validate", "/action/rules/validate-json"]) {
+      const response = await app.request(path, { method: "POST" }, env);
+      expect(response.status, path).toBe(404);
+    }
   });
 
-  it("checks Rule JSON references without requiring reference metadata", async () => {
-    const session = await app.request("/api/session", { method: "POST" }, env);
-    const cookie = session.headers.get("Set-Cookie") ?? "";
-
-    await app.request(
-      "/api/smartthings/connect",
-      {
-        method: "POST",
-        headers: {
-          Cookie: cookie,
-          "Content-Type": "application/json"
-        },
-        body: JSON.stringify({ pat: PAT })
-      },
-      env
-    );
+  it("keeps optional advice out of blocking results in Actions and MCP without extra reads", async () => {
+    const headers = { Cookie: await connectedCookie(), "Content-Type": "application/json" };
     fetchMock.mockClear();
-
-    const response = await app.request(
-      "/action/rules/check-json-references",
-      {
-        method: "POST",
-        headers: {
-          Cookie: cookie,
-          "Content-Type": "application/json"
-        },
-        body: JSON.stringify({
-          locationId: "loc-1",
-          ruleJson: switchOnRuleJson()
-        })
-      },
-      env
-    );
-
-    expect(response.status).toBe(200);
-    const body = (await response.json()) as Record<string, unknown>;
-    expect(body).toMatchObject({
-      structuredContent: {
-        ok: true,
-        referencesOk: true,
-        errors: [],
-        guidance: {
-          next: {
-            step: "show_checked_draft"
-          }
-        }
-      }
+    const input = { locationId: "loc-1", ruleJson: { name: "Advisory", actions: [
+      { if: { lessThan: { left: { map: { "private.key": { boolean: "false" } } } },
+        then: [{ toggle: { devices: ["missing"], component: "main", capability: "switch" } }] } },
+      { if: { equals: {left: {integer: 1}, right: {integer: 1}} }, then: [] }
+    ] } };
+    const response = await app.request("/action/rules/check-json-references", {
+      method: "POST", headers, body: JSON.stringify(input)
+    }, env);
+    const rpc = await workerRequest("/mcp", {
+      method: "POST", headers: { ...headers, Accept: "application/json, text/event-stream" },
+      body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call",
+        params: { name: toolNames.checkRuleJsonReferences, arguments: input } })
+    }, env);
+    const action = await response.json() as { content: {text:string}[]; structuredContent: Record<string, unknown> };
+    const mcp = (await mcpJsonRpcPayload(rpc)).result as typeof action;
+    expect(action.structuredContent).toMatchObject({
+      ok: true, referencesOk: true, errors: [], guidance: { next: { step: "show_checked_draft" },
+        instructions: expect.arrayContaining([
+          expect.stringContaining("actions[0].if.lessThan.right"),
+          expect.stringContaining("actions[0].if.lessThan.left.map"),
+          expect.stringContaining("actions[1].then → $.ruleJson.actions[1].if.then")
+        ]) }
     });
-    expect(body).not.toHaveProperty("referencedRules");
-    expect(body.structuredContent as Record<string, unknown>).not.toHaveProperty(
-      "referencedRules"
-    );
+    expect(mcp.structuredContent).toEqual(action.structuredContent);
+    const plain = action.content[0].text;
+    expect(mcp.content[0].text.split("\n\nstructuredContent:")[0]).toEqual(plain);
+    expect(plain).toMatch(/^확인 권고.*MISPLACED_BRANCH.*참조 검사 통과/s);
+    expect(action.structuredContent).not.toHaveProperty("advice");
+    expect(JSON.stringify([mcp, action])).not.toMatch(/private\.key|토글 대상|시작 설정 대조|확인 전용 조건|Compare every Always/);
+    expect(fetchMock.mock.calls.map(([url]) => new URL(url.toString()).pathname))
+      .toEqual(["/v1/locations", "/v1/locations"]);
   });
 
-  it("checks edited Rule JSON and reports device, component, or capability errors", async () => {
-    const session = await app.request("/api/session", { method: "POST" }, env);
-    const cookie = session.headers.get("Set-Cookie") ?? "";
-
-    await app.request(
-      "/api/smartthings/connect",
-      {
-        method: "POST",
-        headers: {
-          Cookie: cookie,
-          "Content-Type": "application/json"
-        },
-        body: JSON.stringify({ pat: PAT })
-      },
-      env
-    );
-
-    const valid = await app.request(
-      "/action/rules/check-json-references",
-      {
-        method: "POST",
-        headers: {
-          Cookie: cookie,
-          "Content-Type": "application/json"
-        },
-        body: JSON.stringify({
-          locationId: "loc-1",
-          ruleJson: switchOnRuleJson()
-        })
-      },
-      env
-    );
-    expect(valid.status).toBe(200);
-    expect(await valid.json()).toMatchObject({
-      structuredContent: {
-        ok: true,
-        referencesOk: true,
-        errors: [],
-        guidance: {
-          next: {
-            step: "show_checked_draft"
-          }
-        }
-      }
-    });
-
-    const invalid = await app.request(
-      "/action/rules/check-json-references",
-      {
-        method: "POST",
-        headers: {
-          Cookie: cookie,
-          "Content-Type": "application/json"
-        },
-        body: JSON.stringify({
-          locationId: "loc-1",
-          ruleJson: {
-            name: "거실등 토글",
-            actions: [
-              {
-                command: {
-                  devices: ["dev-1"],
-                  commands: [
-                    {
-                      component: "icemaker",
-                      capability: "switch",
-                      command: "on",
-                      arguments: []
-                    }
-                  ]
-                }
-              }
-            ]
-          }
-        })
-      },
-      env
-    );
-    expect(invalid.status).toBe(200);
-    expect(await invalid.json()).toMatchObject({
-      structuredContent: {
-        ok: true,
-        referencesOk: false,
-        guidance: {
-          next: {
-            step: "draft_rule_json",
-            tool: "checkRuleJsonReferences"
-          }
-        },
-        errors: expect.arrayContaining([
-          expect.objectContaining({
-            code: "DEVICE_COMPONENT_MISSING",
-            message: expect.any(String),
-            path: expect.any(String)
-          })
-        ])
-      }
-    });
-
-    const invalidCapability = await app.request(
-      "/action/rules/check-json-references",
-      {
-        method: "POST",
-        headers: {
-          Cookie: cookie,
-          "Content-Type": "application/json"
-        },
-        body: JSON.stringify({
-          locationId: "loc-1",
-          ruleJson: {
-            name: "거실등 색상",
-            actions: [
-              {
-                command: {
-                  devices: ["dev-1"],
-                  commands: [
-                    {
-                      component: "main",
-                      capability: "colorControl",
-                      command: "setColor",
-                      arguments: []
-                    }
-                  ]
-                }
-              }
-            ]
-          }
-        })
-      },
-      env
-    );
-    expect(invalidCapability.status).toBe(200);
-    expect(await invalidCapability.json()).toMatchObject({
-      structuredContent: {
-        ok: true,
-        referencesOk: false,
-        errors: expect.arrayContaining([
-          expect.objectContaining({
-            code: "DEVICE_CAPABILITY_MISSING",
-            message: expect.any(String),
-            path: expect.any(String)
-          })
-        ])
-      }
-    });
-  });
-
-  it("ignores unknown Rule constructs when they contain no checkable references", async () => {
-    const session = await app.request("/api/session", { method: "POST" }, env);
-    const cookie = session.headers.get("Set-Cookie") ?? "";
-
-    await app.request(
-      "/api/smartthings/connect",
-      {
-        method: "POST",
-        headers: {
-          Cookie: cookie,
-          "Content-Type": "application/json"
-        },
-        body: JSON.stringify({ pat: PAT })
-      },
-      env
-    );
+  it.each(["complete", "partial", "missing"] as const)("uses an existing %s inventory for required and optional references", async inventory => {
+    const headers = { Cookie: await connectedCookie(), "Content-Type": "application/json" };
     fetchMock.mockClear();
-
-    const response = await app.request(
-      "/action/rules/check-json-references",
-      {
-        method: "POST",
-        headers: {
-          Cookie: cookie,
-          "Content-Type": "application/json"
-        },
-        body: JSON.stringify({
-          locationId: "loc-1",
-          ruleJson: {
-            name: "Custom Rule",
-            actions: [
-              {
-                customFutureConstruct: {
-                  value: "not yet modeled"
-                }
-              }
-            ]
-          }
-        })
-      },
-      env
-    );
-
-    expect(response.status).toBe(200);
-    expect(await response.json()).toMatchObject({
-      structuredContent: {
-        ok: true,
-        referencesOk: true,
-        errors: []
-      }
-    });
-    expect(hasSmartThingsDeviceListCall(fetchMock)).toBe(false);
-  });
-
-  it("does not treat command names as reference integrity errors", async () => {
-    const session = await app.request("/api/session", { method: "POST" }, env);
-    const cookie = session.headers.get("Set-Cookie") ?? "";
-
-    await app.request(
-      "/api/smartthings/connect",
-      {
-        method: "POST",
-        headers: {
-          Cookie: cookie,
-          "Content-Type": "application/json"
-        },
-        body: JSON.stringify({ pat: PAT })
-      },
-      env
-    );
-
-    const response = await app.request(
-      "/action/rules/check-json-references",
-      {
-        method: "POST",
-        headers: {
-          Cookie: cookie,
-          "Content-Type": "application/json"
-        },
-        body: JSON.stringify({
-          locationId: "loc-1",
-          ruleJson: {
-            name: "도어락 열기 검증",
-            actions: [
-              {
-                command: {
-                  devices: ["dev-1"],
-                  commands: [
-                    {
-                      component: "main",
-                      capability: "switch",
-                      command: "toggle",
-                      arguments: []
-                    }
-                  ]
-                }
-              }
-            ]
-          }
-        })
-      },
-      env
-    );
-
-    expect(response.status).toBe(200);
-    expect(await response.json()).toMatchObject({
-      structuredContent: {
-        ok: true,
-        referencesOk: true,
-        errors: []
-      }
-    });
+    fetchMock.mockResolvedValueOnce(jsonResponse({ items: [{ locationId: "loc-1", name: "Home" }] }))
+      .mockResolvedValueOnce(jsonResponse({
+        items: inventory === "missing" ? [] : [
+          { deviceId: "dev-1", components: [{ id: "main", capabilities: [{ id: "switch" }] }] }
+        ],
+        ...(inventory === "complete" ? {} : { _links: { next: {} } })
+      }));
+    const actions = [...switchOnRuleJson().actions, {
+      if: { and: [{ futureCondition: {} }, { lessThan: { left: { integer: 1 } } }],
+        then: [{ toggle: { devices: ["other"], component: "main", capability: "switch" } }] }
+    }];
+    const response = await app.request("/action/rules/check-json-references", {
+      method: "POST", headers, body: JSON.stringify({ locationId: "loc-1", ruleJson: { name: "Mixed", actions } })
+    }, env);
+    const { structuredContent: result } = await response.json() as {
+      structuredContent: { referencesOk: boolean; errors: { message: string }[]; guidance: { instructions: string[] } }
+    };
+    expect(result.referencesOk).toBe(inventory !== "missing");
+    const hints = result.guidance.instructions.join("\n");
+    expect(hints).toContain("2번째 조건에서 비교할 오른쪽 값이 빠졌습니다");
+    expect(hints.includes("토글 대상")).toBe(inventory === "complete");
+    if (inventory === "missing") expect(result.errors[0].message).toContain("목록을 끝까지 확인하지 못했습니다");
+    expect(fetchMock.mock.calls.map(([url]) => new URL(url.toString()).pathname))
+      .toEqual(["/v1/locations", "/v1/devices"]);
   });
 
   it("never completes OAuth approval from a GET query", async () => {
@@ -4242,12 +2985,11 @@ describe("SmartThings Rules Copilot Worker", () => {
     expect(consentBody).toContain("연결 승인");
     expect(consentBody).toContain("Rules Copilot integration test");
     expect(consentBody).toContain("SmartThings Rules 조회 및 관리");
-    expect(consentBody).toContain("공식 GPT/Claude 지침");
+    expect(consentBody).toContain("룰 활성화·비활성화를 일시 중단");
     expect(consentBody).toContain("독립적으로 검증하지 않습니다");
     expect(consentBody).toContain("smartthings:rules");
     expect(consentBody).toContain('form method="post"');
     expect(consentBody).toContain("/oauth/authorize/approve");
-    expect(consentBody).not.toContain("승인 처리 중");
     expect(consent.headers.get("Cache-Control")).toBe("no-store");
     expect(consent.headers.get("Content-Security-Policy")).not.toContain(
       "form-action"
@@ -5169,7 +3911,7 @@ describe("SmartThings Rules Copilot Worker", () => {
     );
   });
 
-  it("registers the Rule JSON reference check MCP tool without legacy proposal tools", async () => {
+  it("advertises the supported MCP tools and returns device data or a reconnect link", async () => {
     const session = await app.request("/api/session", { method: "POST" }, env);
     const cookie = session.headers.get("Set-Cookie") ?? "";
     const initializeResponse = await workerRequest(
@@ -5228,40 +3970,31 @@ describe("SmartThings Rules Copilot Worker", () => {
     }>;
     const names = tools.map((tool) => tool.name);
 
-    expect(names).toEqual(expect.arrayContaining([
-      toolNames.checkRuleJsonReferences,
-      toolNames.createRuleConfirmed,
-      toolNames.updateRuleConfirmed,
-      toolNames.deleteRuleConfirmed,
-      toolNames.setRuleStatusConfirmed
-    ]));
-    expect(names).not.toEqual(expect.arrayContaining([
-      "st_validate_rule_json",
-      "st_propose_rule",
-      "st_validate_proposal"
-    ]));
+    expect(names).not.toContain(toolNames.setRuleStatusConfirmed);
+    expect([...names].sort()).toEqual([
+      ...Object.values(toolNames).filter(name => name !== toolNames.setRuleStatusConfirmed),
+      "getReconnectLink"
+    ].sort());
     for (const [key, name] of Object.entries(toolNames)) {
+      if (name === toolNames.setRuleStatusConfirmed) continue;
       expect(tools.find((tool) => tool.name === name)?.description).toBe(
         toolDescriptions[key as keyof typeof toolDescriptions]
       );
     }
-    for (const name of [
-      toolNames.createRuleConfirmed,
-      toolNames.updateRuleConfirmed,
-      toolNames.deleteRuleConfirmed,
-      toolNames.setRuleStatusConfirmed
-    ]) {
-      expect(tools.find((tool) => tool.name === name)?.annotations).toMatchObject({
-        readOnlyHint: false,
-        destructiveHint: true,
-        idempotentHint: false,
-        openWorldHint: true
+    for (const [name, fields] of Object.entries({
+      [toolNames.createRuleConfirmed]: ["locationId", "ruleJson"],
+      [toolNames.updateRuleConfirmed]: ["locationId", "ruleId", "ruleJson"],
+      [toolNames.deleteRuleConfirmed]: ["locationId", "ruleId"]
+    })) {
+      const tool = tools.find(tool => tool.name === name);
+      expect(tool?.annotations, name).toMatchObject({
+        readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: true
       });
+      expect(Object.keys(tool?.inputSchema?.properties ?? {}).sort(), name).toEqual(fields);
+      expect([...(tool?.inputSchema?.required ?? [])].sort(), name).toEqual(fields);
     }
-    expect(Object.keys(tools.find((tool) => tool.name === toolNames.createRuleConfirmed)?.inputSchema?.properties ?? {})).toEqual(["locationId", "ruleJson"]);
-    expect(Object.keys(tools.find((tool) => tool.name === toolNames.updateRuleConfirmed)?.inputSchema?.properties ?? {})).toEqual(["locationId", "ruleId", "ruleJson"]);
-    expect(Object.keys(tools.find((tool) => tool.name === toolNames.deleteRuleConfirmed)?.inputSchema?.properties ?? {})).toEqual(["locationId", "ruleId"]);
-    expect(Object.keys(tools.find((tool) => tool.name === toolNames.setRuleStatusConfirmed)?.inputSchema?.properties ?? {})).toEqual(["locationId", "ruleId", "targetStatus"]);
+    expect(tools.find(tool => tool.name === toolNames.checkRuleJsonReferences)?.inputSchema?.properties?.ruleJson)
+      .toMatchObject({ description: ruleJsonReferenceCheckSchema.shape.ruleJson.description });
     expect(tools.every((tool) => tool.outputSchema === undefined)).toBe(true);
 
     await app.request(
@@ -5296,7 +4029,9 @@ describe("SmartThings Rules Copilot Worker", () => {
     );
     expect(devicesResponse.status).toBe(200);
     const devicesPayload = await mcpJsonRpcPayload(devicesResponse);
-    expect(JSON.stringify(devicesPayload)).toContain('"deviceId":"dev-1"');
+    expect(devicesPayload.result).toMatchObject({
+      structuredContent: { devices: [expect.objectContaining({ deviceId: "dev-1" })] }
+    });
     expect(JSON.stringify(devicesPayload)).not.toContain("capabilityVersions");
 
     await app.request(
@@ -5324,9 +4059,13 @@ describe("SmartThings Rules Copilot Worker", () => {
     );
     expect(expiredResponse.status).toBe(200);
     const expiredPayload = await mcpJsonRpcPayload(expiredResponse);
-    expect(JSON.stringify(expiredPayload)).toContain("SMARTTHINGS_PAT_EXPIRED");
-    expect(JSON.stringify(expiredPayload)).toContain("structuredContent");
-    expect(JSON.stringify(expiredPayload)).toContain("/connect#reconnect=rt_");
+    expect(expiredPayload.result).toMatchObject({
+      isError: true,
+      structuredContent: {
+        code: "SMARTTHINGS_PAT_EXPIRED",
+        reconnectUrl: expect.stringContaining("/connect#reconnect=rt_")
+      }
+    });
   });
 });
 

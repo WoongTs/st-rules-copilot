@@ -24,11 +24,14 @@ export interface ApplyReview {
 // Preserve nested syntax verbatim; only known response-only top-level fields are omitted.
 const writable = new Set(["name", "actions", "sequence", "timeZoneId"]);
 const responseOnly = new Set(["id", "ruleId", "locationId", "status", "ownerType", "ownerId", "dateCreated", "dateUpdated", "dateExecuted", "executionLocation", "creator", "installSource"]);
+export function isRuleResponseField(key: string): boolean {
+  return responseOnly.has(key);
+}
 export function ruleRequest(rule: RuleJson): RuleJson {
   const result: RuleJson = {};
   for (const [key, value] of Object.entries(rule)) {
     if (writable.has(key)) result[key] = value;
-    else if (!responseOnly.has(key)) throw new Error(`지원 여부를 확인하지 못한 최상위 필드(${key})가 있어 적용을 중단했습니다.`);
+    else if (!isRuleResponseField(key)) throw new Error(`지원 여부를 확인하지 못한 최상위 필드(${key})가 있어 적용을 중단했습니다.`);
   }
   return result;
 }

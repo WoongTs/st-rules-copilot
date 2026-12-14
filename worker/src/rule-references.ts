@@ -52,6 +52,7 @@ const QUERY_STOP_WORDS = new Set([
   "are",
   "as",
   "at",
+  "between",
   "by",
   "for",
   "from",
@@ -60,6 +61,7 @@ const QUERY_STOP_WORDS = new Set([
   "is",
   "it",
   "my",
+  "not",
   "of",
   "or",
   "our",
@@ -97,21 +99,19 @@ const QUERY_PHRASE_EXPANSIONS: readonly [string, readonly string[]][] = [
   ["when i leave", ["presence", "departure", "lock"]],
   ["everyone leaves", ["presence", "departure"]],
   ["garage door", ["garage", "doorcontrol", "open"]],
-  ["below threshold", ["comparison", "lessthan", "threshold"]],
-  ["less than", ["comparison", "lessthan", "threshold"]],
-  ["greater than", ["comparison", "lessthan", "threshold"]],
-  ["at or below", ["comparison", "lessthan", "threshold"]],
-  ["at or above", ["comparison", "lessthan", "threshold"]],
-  ["drops below", ["changes", "lessthan", "threshold"]],
-  ["falls below", ["changes", "lessthan", "threshold"]],
-  ["becomes less than", ["changes", "lessthan", "threshold"]],
+  ["해 지기", ["sunset"]],
+  ["켜져 있고", ["precondition"]],
   ["only if", ["precondition", "trigger", "state-gate"]],
   ["only when", ["precondition", "trigger", "state-gate"]],
   ["while switch is on", ["precondition", "trigger", "switch", "on"]],
   ["선행조건", ["precondition", "trigger"]],
+  ["선행 조건", ["선행조건", "precondition", "trigger"]],
+  ["모션 센서", ["motionsensor", "active"]],
   ["조건부 트리거", ["precondition", "trigger"]],
   ["분 뒤", ["sleep", "timer", "auto-off"]],
   ["분 후", ["sleep", "timer", "auto-off"]],
+  ["시간 뒤", ["sleep", "timer", "auto-off"]],
+  ["시간 후", ["sleep", "timer", "auto-off"]],
   ["켰다가", ["sleep", "timer", "auto-off"]],
   ["기다렸다", ["sleep", "timer", "auto-off"]],
   ["동안 유지", ["remains", "duration"]],
@@ -121,10 +121,6 @@ const QUERY_PHRASE_EXPANSIONS: readonly [string, readonly string[]][] = [
   ["바뀔 때", ["changes", "변화할 때"]],
   ["상태가 바뀌면", ["changes", "변화할 때"]],
   ["변경될 때", ["changes", "변화할 때"]],
-  ["이하", ["comparison", "lessthan", "threshold"]],
-  ["이상이면", ["comparison", "lessthan", "threshold"]],
-  ["미만", ["comparison", "lessthan", "threshold"]],
-  ["초과", ["comparison", "lessthan", "threshold"]],
   ["특정 시간", ["specific", "schedule", "time"]],
   ["정해진 시간", ["specific", "schedule", "time"]],
   ["매일 같은 시간", ["specific", "schedule", "time", "daily"]]
@@ -133,7 +129,6 @@ const QUERY_PHRASE_EXPANSIONS: readonly [string, readonly string[]][] = [
 const QUERY_TERM_EXPANSIONS: Readonly<Record<string, readonly string[]>> = {
   active: ["motion"],
   away: ["presence", "departure", "location-mode"],
-  below: ["lessthan", "threshold"],
   brightness: ["level", "switchlevel", "dimmer"],
   button: ["button", "trigger"],
   changes: ["change", "changed", "changing"],
@@ -145,8 +140,6 @@ const QUERY_TERM_EXPANSIONS: Readonly<Record<string, readonly string[]>> = {
   detected: ["active", "motion"],
   dimmer: ["level", "switchlevel"],
   door: ["contact", "contactsensor"],
-  drops: ["changes", "lessthan", "threshold"],
-  falls: ["changes", "lessthan", "threshold"],
   garage: ["doorcontrol", "open"],
   hue: ["color", "colorcontrol"],
   humidity: ["relativehumiditymeasurement", "threshold"],
@@ -166,9 +159,7 @@ const QUERY_TERM_EXPANSIONS: Readonly<Record<string, readonly string[]>> = {
   specific: ["schedule", "time"],
   timer: ["sleep", "auto-off"],
   trigger: ["precondition"],
-  under: ["lessthan", "threshold"],
   window: ["contact", "contactsensor"],
-  감지: ["motion", "active"],
   감지하면: ["motion", "active"],
   꺼줘: ["off"],
   꺼짐: ["off", "auto-off"],
@@ -191,26 +182,543 @@ const QUERY_TERM_EXPANSIONS: Readonly<Record<string, readonly string[]>> = {
   유지되면: ["remains"],
   유지: ["remains"],
   지속되면: ["remains"],
-  이하: ["comparison", "lessthan", "threshold"],
-  이상: ["comparison", "lessthan", "threshold"],
   일몰: ["sunset"],
   자동: ["timer", "auto-off"],
   켰다가: ["sleep", "timer", "auto-off"],
   정시: ["specific", "schedule", "time"],
   정해진: ["specific", "schedule", "time"],
   조건부: ["precondition", "trigger"],
-  초과: ["comparison", "lessthan", "threshold"],
   특정: ["specific", "schedule", "time"],
   특정시간: ["specific", "schedule", "time"],
   시간: ["specific", "schedule", "time"],
   시각: ["specific", "schedule", "time"],
   뒤: ["sleep", "timer", "auto-off"],
   후: ["sleep", "timer", "auto-off"],
-  미만: ["comparison", "lessthan", "threshold"],
   켜기: ["on"],
   켜줘: ["on"],
   컬러: ["color"]
 };
+
+const comparisonTypes = {
+  lessThan: { slug: "less-than", label: "미만", english: "below", symbol: "<" },
+  lessThanOrEquals: { slug: "less-than-or-equals", label: "이하", english: "at or below", symbol: "≤" },
+  greaterThan: { slug: "greater-than", label: "초과", english: "greater than", symbol: ">" },
+  greaterThanOrEquals: { slug: "greater-than-or-equals", label: "이상", english: "at or above", symbol: "≥" }
+} as const;
+
+type Comparison = keyof typeof comparisonTypes;
+
+function switchAction(deviceId: string, command: "on" | "off") {
+  return {
+    command: {
+      devices: [deviceId],
+      commands: [{ component: "main", capability: "switch", command, arguments: [] }]
+    }
+  };
+}
+
+function humidityReference(operator: Comparison): RuleReference {
+  const { slug, label, english, symbol } = comparisonTypes[operator];
+  // Preserve the original humidifier example and its placeholder contract.
+  const original = operator === "lessThan";
+  const target = original ? "<humidifierDeviceId>" : "<targetSwitchDeviceId>";
+  const threshold = 35;
+  const includesBoundary = operator.endsWith("OrEquals");
+  return {
+    id: `humidity-${slug}-with-switch-precondition`,
+    title: `Humidity ${english} threshold with switch off precondition`,
+    summary: `습도가 기준 ${label}이고 대상 스위치가 꺼져 있을 때만 켭니다. 습도 ${symbol} ${threshold}%.`,
+    sourceName: PROJECT_TEMPLATE_SOURCE,
+    sourceUrl: SMARTTHINGS_RULES_GUIDE,
+    sourceExamplePath: `Rules guide / Conditions / ${operator} + Operands / trigger`,
+    patternKind: "derived",
+    tags: [
+      "humidity", "relativeHumidityMeasurement", "threshold", "comparison",
+      "precondition", "state-gate", ...(original ? ["humidifier"] : [])
+    ],
+    aliases: [
+      "습도", `습도가 기준 ${label}이면`, `${label}이면 항상`, `humidity ${english} threshold`,
+      ...(original ? [
+        "가습기", "습도가 낮으면", "습도가 35 미만이면", "humidity less than threshold",
+        "turn on humidifier when humidity is low", "only if humidifier is off"
+      ] : [])
+    ],
+    constructs: ["if", "command"],
+    triggerCapabilities: ["relativeHumidityMeasurement"],
+    actionCapabilities: ["switch"],
+    conditions: ["and", operator, "equals"],
+    operands: ["device", "integer", "string", "trigger"],
+    commands: ["on"],
+    requiredContext: [
+      "humidity sensor deviceId", "humidity threshold",
+      original ? "humidifier switch deviceId" : "target switch deviceId"
+    ],
+    mappingNotes: [
+      `${operator}로 현재 습도가 기준 ${label}인지 보는 plain comparison 대표 예시다. 정확히 ${threshold}%일 때는 ${includesBoundary ? "참" : "거짓"}이다.`,
+      "이하/이상/미만/초과 중 요청과 경계 포함 여부가 일치하는 연산자를 선택하고, 기준값과 켤 기기를 사용자 요청에 맞춘다.",
+      '습도 측정값은 trigger="Always", 중복 켜기를 막는 스위치 꺼짐 조건은 trigger="Never"로 둔다.',
+      "조건에 진입하는 순간만 필요하면 changes, 일정 시간 유지되어야 하면 remains를 검토한다."
+    ],
+    example: {
+      name: original ? "Turn on humidifier when humidity is below threshold"
+        : `Turn on switch when humidity is ${english} threshold`,
+      actions: [{
+        if: {
+          and: [
+            {
+              [operator]: {
+                left: { device: {
+                  devices: ["<humiditySensorDeviceId>"], component: "main",
+                  capability: "relativeHumidityMeasurement", attribute: "humidity", trigger: "Always"
+                } },
+                right: { integer: threshold }
+              }
+            },
+            {
+              equals: {
+                left: { device: {
+                  devices: [target], component: "main",
+                  capability: "switch", attribute: "switch", trigger: "Never"
+                } },
+                right: { string: "off" }
+              }
+            }
+          ],
+          then: [switchAction(target, "on")]
+        }
+      }]
+    }
+  };
+}
+
+function ventilationReference(): RuleReference {
+  const temperature = (id: string) => ({
+    device: {
+      devices: [id], component: "main", capability: "temperatureMeasurement",
+      attribute: "temperature", trigger: "Always"
+    }
+  });
+  const indoor = "<indoorSensorDeviceId>";
+  const outdoor = "<outdoorSensorDeviceId>";
+  const fan = "<fanDeviceId>";
+  return {
+    id: "indoor-outdoor-temperature-ventilation",
+    title: "Ventilate when it is warm indoors and cooler outside",
+    summary: "실내 온도가 26도 이상이고 실외가 실내보다 시원하면 환기팬을 켜고, 그 외에는 끕니다.",
+    sourceName: PROJECT_TEMPLATE_SOURCE,
+    sourceUrl: SMARTTHINGS_RULES_GUIDE,
+    sourceExamplePath: "Rules guide / Conditions / and, greaterThanOrEquals, lessThan + Operands / device",
+    patternKind: "derived",
+    tags: ["temperature", "indoor", "outdoor", "ventilation", "fan", "device-comparison", "threshold"],
+    aliases: [
+      "실내외 온도 비교", "기기 간 온도 비교", "두 온도 센서", "밖이 더 시원하면", "환기", "환기팬", "환풍기",
+      "indoor and outdoor temperature", "cooler outside", "compare two temperature sensors", "ventilation fan"
+    ],
+    constructs: ["if", "command"],
+    triggerCapabilities: ["temperatureMeasurement"],
+    actionCapabilities: ["switch"],
+    conditions: ["and", "greaterThanOrEquals", "lessThan"],
+    operands: ["device", "integer", "trigger"],
+    commands: ["on", "off"],
+    requiredContext: [
+      "indoor sensor deviceId", "outdoor sensor deviceId", "common temperature unit",
+      "indoor threshold", "fan switch deviceId", "desired else action"
+    ],
+    mappingNotes: [
+      "실내 ≥ 26 및 실외 < 실내를 검사한다. 실내가 정확히 26도면 첫 조건은 참이고, 실내외가 같으면 둘째 조건은 거짓이다.",
+      "두 센서와 기준값의 온도 단위가 같은지 확인한다. 26은 예시다. 실내 센서 ID는 두 곳에서 동일하게 사용한다.",
+      '두 센서 모두 시작점인 예시다. 한쪽만 시작점이면 다른 센서가 등장하는 모든 위치에서 trigger="Never"를 검토한다.',
+      "else에서 팬을 끄는 동작은 예시의 선택이다. 요청이 켜기만 포함하면 끄기를 임의로 추가하지 않는다."
+    ],
+    example: {
+      name: "Ventilate when it is cooler outside",
+      actions: [{
+        if: {
+          and: [
+            { greaterThanOrEquals: { left: temperature(indoor), right: { integer: 26 } } },
+            { lessThan: { left: temperature(outdoor), right: temperature(indoor) } }
+          ],
+          then: [switchAction(fan, "on")],
+          else: [switchAction(fan, "off")]
+        }
+      }]
+    }
+  };
+}
+
+function switchRule(name: string, condition: Record<string, unknown>, command: "on" | "off" = "on") {
+  return {
+    sourceName: PROJECT_TEMPLATE_SOURCE,
+    sourceUrl: SMARTTHINGS_RULES_GUIDE,
+    patternKind: "derived" as const,
+    constructs: ["if", "command"],
+    actionCapabilities: ["switch"],
+    commands: [command],
+    example: {
+      name,
+      actions: [{ if: { ...condition, then: [switchAction("<targetSwitchDeviceId>", command)] } }]
+    }
+  };
+}
+
+function deviceEquals(
+  id: string, capability: string, attribute: string, value: string, trigger?: "Always" | "Never"
+) {
+  return {
+    equals: {
+      left: { device: { devices: [id], component: "main", capability, attribute, ...(trigger && { trigger }) } },
+      right: { string: value }
+    }
+  };
+}
+
+function logicReferences(): RuleReference[] {
+  const motion = (id: string) => deviceEquals(id, "motionSensor", "motion", "active", "Always");
+  const atHour = (hour: number) => ({
+    time: { reference: "Midnight", offset: { value: { integer: hour }, unit: "Hour" } }
+  });
+  const modeEquals = (id: string) => ({
+    equals: {
+      left: { location: { locationId: "<locationId>", attribute: "Mode" } },
+      right: { string: id }
+    }
+  });
+
+  return [
+    {
+      id: "motion-active-and-time-window-switch-on",
+      title: "Motion during a time window",
+      summary: "오후 6시부터 9시 사이에 움직임이 감지되면 조명을 켭니다.",
+      sourceExamplePath: "Rules guide / Conditions / and, equals, between + Operands / trigger",
+      tags: ["motion", "time-window", "multi-condition", "light"],
+      aliases: [
+        "모션 감지 시간대", "특정 시간 동안 움직임 감지", "시간 범위", "시간 구간",
+        "motion during a time window", "motion between two times", "time range"
+      ],
+      triggerCapabilities: ["motionSensor"],
+      conditions: ["and", "equals", "between"],
+      operands: ["device", "string", "time", "integer", "trigger"],
+      requiredContext: ["motion sensor deviceId", "start time", "end time", "time zone", "target switch deviceId"],
+      mappingNotes: [
+        "모션 센서가 시작점이다. and 안에서 감지 상태와 현재 시각(time.reference=Now)이 between 범위에 있는지 함께 확인한다.",
+        "시작·종료는 같은 날 자정부터 18시간과 21시간 뒤의 예시다. 룰의 시간대와 요청한 시각에 맞추고 자정을 넘는 범위는 별도로 검토한다.",
+        "지정 시각 자체가 실행 계기라면 every.specific을 검토한다. 범위를 벗어날 때 조명을 자동으로 끄는 동작은 없다."
+      ],
+      ...switchRule("Light the hallway on motion during the evening", {
+        and: [
+          motion("<motionSensorDeviceId>"),
+          { between: { value: { time: { reference: "Now" } }, start: atHour(18), end: atHour(21) } }
+        ]
+      })
+    },
+    {
+      id: "location-mode-or-switch-command",
+      title: "Match either of two location modes",
+      summary: "장소 모드가 외출 또는 야간 중 하나이면 스위치를 끕니다.",
+      sourceExamplePath: "Rules guide / Conditions / or, equals + Operands / location",
+      tags: ["location-mode", "any-of", "multi-condition"],
+      aliases: [
+        "외출 또는 야간", "두 모드 중 하나", "하나만 맞아도", "둘 중 하나",
+        "either location mode", "any of these modes", "away or night"
+      ],
+      triggerCapabilities: [],
+      conditions: ["or", "equals"],
+      operands: ["location", "string"],
+      requiredContext: ["locationId", "two mode IDs from the same location", "target switch deviceId"],
+      mappingNotes: [
+        "or 아래 두 equals에서 같은 장소의 현재 Mode를 서로 다른 모드 ID와 비교한다.",
+        "외출·야간은 예시 표시명이다. 해당 장소의 실제 모드 ID를 확인해서 각각 넣고, 모드 변경과 사람의 재실·이탈 감지를 구분한다.",
+        "끄기는 예시다. 조건이 맞을 때의 명령은 요청에 맞춘다."
+      ],
+      ...switchRule("Turn off a switch in away or night mode", {
+        or: [modeEquals("<awayModeId>"), modeEquals("<nightModeId>")]
+      }, "off")
+    },
+    {
+      id: "button-with-not-switch-on",
+      title: "Button press unless another switch is on",
+      summary: "버튼을 누를 때 확인용 스위치가 켜져 있지 않으면 대상 조명을 켭니다.",
+      sourceExamplePath: "Rules guide / Conditions / and, not, equals + Operands / trigger",
+      tags: ["button", "negation", "precondition", "state-gate"],
+      aliases: [
+        "켜져 있지 않으면", "켜진 상태가 아니면", "부정 조건", "조건이 거짓이면",
+        "switch is not on", "negated condition", "unless the switch is on"
+      ],
+      triggerCapabilities: ["button"],
+      conditions: ["and", "equals", "not"],
+      operands: ["device", "string", "trigger"],
+      requiredContext: ["button deviceId", "button event value", "precondition switch deviceId", "target switch deviceId"],
+      mappingNotes: [
+        "버튼의 pushed 이벤트만 trigger=Always로 둔다. 눌림 값과 컴포넌트는 버튼의 실제 기능 정의에서 확인한다.",
+        "not은 확인용 스위치의 equals(on)만 감싼다. 이 선행조건은 trigger=Never이므로 스위치가 꺼지는 순간을 실행 계기로 쓰지 않는다.",
+        "확인용 기기와 제어할 기기를 구분한다. 조건이 거짓일 때의 추가 동작은 없다."
+      ],
+      ...switchRule("Turn on the target on button press unless a switch is on", {
+        and: [
+          deviceEquals("<buttonDeviceId>", "button", "button", "pushed", "Always"),
+          { not: deviceEquals("<preconditionSwitchDeviceId>", "switch", "switch", "on", "Never") }
+        ]
+      })
+    },
+    {
+      id: "two-motion-sensors-active-switch-on",
+      title: "Two motion sensors are both active",
+      summary: "두 모션 센서가 모두 감지 상태이면 조명을 켭니다. 어느 쪽이 바뀌어도 조건을 다시 확인합니다.",
+      sourceExamplePath: "Rules guide / Conditions / and, equals + Operands / trigger",
+      tags: ["motion", "all-of", "multi-sensor", "multi-condition", "light"],
+      aliases: [
+        "두 센서 모두", "둘 다 만족", "동시에 만족", "양쪽 모두 감지",
+        "both sensors active", "both conditions true", "all conditions met"
+      ],
+      triggerCapabilities: ["motionSensor"],
+      conditions: ["and", "equals"],
+      operands: ["device", "string", "trigger"],
+      requiredContext: ["first motion sensor deviceId", "second motion sensor deviceId", "target switch deviceId"],
+      mappingNotes: [
+        "서로 다른 센서 ID를 넣는다. 두 equals의 현재 상태가 모두 active인지 and로 확인한다. 두 이벤트가 정확히 같은 시각에 발생할 필요는 없다.",
+        "각 센서가 실행을 시작할 수 있도록 둘 다 trigger=Always로 둔다. 한쪽만 시작하고 다른 쪽은 상태만 확인하면 선행조건인 쪽을 trigger=Never로 지정한다."
+      ],
+      ...switchRule("Turn on a light when both areas have motion", {
+        and: [motion("<firstMotionSensorDeviceId>"), motion("<secondMotionSensorDeviceId>")]
+      })
+    }
+  ];
+}
+
+function branchReferences(): RuleReference[] {
+  const common = {
+    sourceName: PROJECT_TEMPLATE_SOURCE,
+    sourceUrl: SMARTTHINGS_RULES_GUIDE,
+    patternKind: "derived" as const,
+    constructs: ["if", "command"],
+    actionCapabilities: ["switch"]
+  };
+  const light = "<lightDeviceId>";
+  const midnight = (hour: number) => ({
+    time: { reference: "Midnight", offset: { value: { integer: hour }, unit: "Hour" } }
+  });
+  const now = { time: { reference: "Now" } };
+  return [
+    {
+      ...common,
+      id: "button-press-invert-light-state",
+      title: "Invert one light on a button press",
+      summary: "버튼을 누를 때 같은 조명이 켜져 있으면 끄고 꺼져 있으면 켭니다.",
+      sourceExamplePath: "Rules guide / trigger + nested if, then and else",
+      tags: ["invert", "same-light"], aliases: ["같은 조명 반전", "버튼으로 토글"],
+      triggerCapabilities: ["button"], conditions: ["equals"], operands: ["device", "string", "trigger"],
+      commands: ["off", "on"], requiredContext: ["button deviceId", "light deviceId"],
+      mappingNotes: [
+        "버튼 누름만 시작 계기다. 같은 조명을 읽고 제어하므로 상태 확인에는 Never를 유지한다.",
+        "조명 ID 세 곳을 함께 바꾼다. 별도 스위치의 선행조건과 구분한다."
+      ],
+      example: {
+        name: "Button inverts the same light",
+        actions: [{ if: {
+          ...deviceEquals("<buttonDeviceId>", "button", "button", "pushed", "Always"),
+          then: [{ if: {
+            ...deviceEquals(light, "switch", "switch", "on", "Never"),
+            then: [switchAction(light, "off")], else: [switchAction(light, "on")]
+          } }]
+        } }]
+      }
+    },
+    {
+      ...common,
+      id: "door-open-night-else-dark",
+      title: "Door opens at night or in low light by day",
+      summary: "현관문이 열리면 밤에는 간접등을 켜고, 그 외 시간에는 어두울 때만 현관등을 켭니다.",
+      sourceExamplePath: "Rules guide / nested if, else + or and time comparisons",
+      tags: ["nested-else", "night-priority"], aliases: ["밤 우선 조명", "낮에는 어두울 때만"],
+      triggerCapabilities: ["contactSensor"], conditions: ["equals", "or", "greaterThanOrEquals", "lessThan"],
+      operands: ["device", "string", "trigger", "time", "integer"], commands: ["on"],
+      requiredContext: ["contact deviceId", "night hours and time zone", "illuminance deviceId and lux threshold",
+        "indirect light deviceId", "entrance light deviceId"],
+      mappingNotes: [
+        "문 열림만 시작한다. 밤은 장소 시간으로 22시 이상 또는 6시 미만이다. 시간대와 경계를 확인한다.",
+        "밤에는 조도와 무관하게 첫 번째 조명만 켠다. 낮에만 두 번째 조건을 평가하고 50 lux 이상이면 아무 명령도 보내지 않는다."
+      ],
+      example: {
+        name: "Night light has priority over low light",
+        actions: [{ if: {
+          ...deviceEquals("<doorDeviceId>", "contactSensor", "contact", "open", "Always"),
+          then: [{ if: {
+            or: [
+              { greaterThanOrEquals: { left: now, right: midnight(22) } },
+              { lessThan: { left: now, right: midnight(6) } }
+            ],
+            then: [switchAction("<indirectLightDeviceId>", "on")],
+            else: [{ if: {
+              lessThan: {
+                left: { device: { devices: ["<luxDeviceId>"], component: "main",
+                  capability: "illuminanceMeasurement", attribute: "illuminance", trigger: "Never" } },
+                right: { integer: 50 }
+              },
+              then: [switchAction("<entranceLightDeviceId>", "on")]
+            } }]
+          } }]
+        } }]
+      }
+    },
+    {
+      ...common,
+      id: "window-remains-open-cooling",
+      title: "Check cooling after continuous window opening",
+      summary: "창문이 5분 연속 열려 있으면 그때 에어컨이 냉방 모드인 경우에만 표시등을 켭니다.",
+      sourceExamplePath: "Rules guide / remains + nested state precondition",
+      tags: ["continuous-open", "cooling-gate"], aliases: ["창문 연속 열림", "냉방 모드 확인"],
+      triggerCapabilities: ["contactSensor"], conditions: ["remains", "equals"],
+      operands: ["device", "string", "trigger", "integer"], commands: ["on"],
+      requiredContext: ["window deviceId", "duration", "air conditioner deviceId and mode", "indicator deviceId"],
+      mappingNotes: [
+        "5분 도중 한 번이라도 닫히면 새로 열린 시점부터 센다. sleep 뒤 한 번만 재확인하는 방식과 구분한다.",
+        "마지막에만 냉방 모드를 확인한다. 기기에서 airConditionerMode와 cool 값이 지원되는지 확인한다. 냉방 모드 변경만으로 시작하지 않는다."
+      ],
+      example: {
+        name: "Window remains open while cooling mode is selected at the check",
+        actions: [{ if: {
+          remains: {
+            id: "window-continuous-open",
+            ...deviceEquals("<windowDeviceId>", "contactSensor", "contact", "open", "Always"),
+            duration: { value: { integer: 5 }, unit: "Minute" }
+          },
+          then: [{ if: {
+            ...deviceEquals("<acDeviceId>", "airConditionerMode", "airConditionerMode", "cool", "Never"),
+            then: [switchAction("<indicatorDeviceId>", "on")]
+          } }]
+        } }]
+      }
+    }
+  ];
+}
+
+function stateReferences(): RuleReference[] {
+  const levelThreshold = (threshold: number) => ({
+    left: { device: {
+      devices: ["<switchLevelDeviceId>"], component: "main", capability: "switchLevel", attribute: "level"
+    } },
+    right: { integer: threshold }
+  });
+  const doorOpen = (trigger: "Always" | "Never") =>
+    deviceEquals("<contactSensorDeviceId>", "contactSensor", "contact", "open", trigger);
+  const target = "target switch deviceId";
+
+  return [
+    {
+      id: "switch-changes-to-on",
+      title: "Switch changes to on",
+      summary: "시작 스위치가 켜지는 순간에만 다른 스위치를 켭니다.",
+      sourceExamplePath: "Rules guide / Conditions / changes + equals",
+      tags: ["switch", "changes", "edge-trigger", "switch-on-transition"],
+      aliases: [
+        "꺼졌다가 켜질 때", "켜짐으로 전환", "켜지는 순간", "on으로 바뀔 때",
+        "switch turns on", "switch goes from off to on", "changes.equals"
+      ],
+      triggerCapabilities: ["switch"],
+      conditions: ["changes", "equals"],
+      operands: ["device", "string"],
+      requiredContext: ["source switch deviceId", "changes condition id", target],
+      mappingNotes: [
+        "changes.equals는 switch가 on이라는 조건이 거짓에서 참이 되는 순간을 본다. 이미 켜져 있는지 확인하려면 equals만 사용한다.",
+        "켜짐과 꺼짐을 모두 감지하는 changes.operand와 구분한다. 켜짐이 계속되는 동안 반복 실행하는 예시가 아니다.",
+        "시작 스위치와 제어 대상은 서로 다른 기기다. changes.id는 기기 ID와 별개인 조건 식별자로 채운다."
+      ],
+      ...switchRule("Turn on an indicator when the source switch turns on", {
+        changes: {
+          id: "<switchOnConditionId>",
+          ...deviceEquals("<sourceSwitchDeviceId>", "switch", "switch", "on")
+        }
+      })
+    },
+    {
+      id: "switch-level-remains-less-than-or-equals",
+      title: "Switch level stays at or below threshold",
+      summary: "밝기가 45초 동안 계속 30% 이하이면 대상 스위치를 끕니다. 30%도 포함합니다.",
+      sourceExamplePath: "Rules API / RemainsCondition, BasicCondition.lessThanOrEquals, Interval",
+      tags: ["switchLevel", "level", "dimmer", "threshold", "duration"],
+      aliases: [
+        "밝기 이하 유지", "기준 이하로 지속", "기준을 넘지 않은 상태가 계속될 때",
+        "brightness remains at or below", "level stays at most", "remains.lessThanOrEquals"
+      ],
+      triggerCapabilities: ["switchLevel"],
+      conditions: ["remains", "lessThanOrEquals"],
+      operands: ["device", "integer"],
+      requiredContext: ["switchLevel deviceId", "threshold", "duration and unit", "remains condition id", target],
+      mappingNotes: [
+        "remains.lessThanOrEquals는 밝기가 30%인 시간도 포함한다. 30% 미만만 원하면 lessThan을 쓴다.",
+        "45초 동안 비교 조건이 계속 참이어야 한다. 중간에 기준을 넘으면 유지가 끊긴다. sleep 후 한 번만 재확인하는 흐름과 구분한다.",
+        "밝기 기준값과 duration의 수치·단위를 요청에 맞춘다. remains.id는 이 유지 조건의 식별자로 채운다."
+      ],
+      ...switchRule("Switch off after 45 seconds at or below 30 percent", {
+        remains: {
+          id: "<levelDurationConditionId>",
+          lessThanOrEquals: levelThreshold(30),
+          duration: { value: { integer: 45 }, unit: "Second" }
+        }
+      }, "off"),
+      sourceUrl: "https://swagger.api.smartthings.com/public/st-api.yml"
+    },
+    {
+      id: "switch-level-changes-greater-than",
+      title: "Switch level crosses above threshold",
+      summary: "밝기가 50% 이하에서 50% 초과로 바뀌는 순간에만 대상 스위치를 켭니다.",
+      sourceExamplePath: "Rules guide / Conditions / greaterThan + changes",
+      tags: ["switchLevel", "level", "dimmer", "threshold", "changes", "edge-trigger"],
+      aliases: [
+        "기준 위로 올라갈 때", "기준 초과로 진입", "임계값을 넘는 순간",
+        "level rises above", "crosses above threshold", "changes.greaterThan"
+      ],
+      triggerCapabilities: ["switchLevel"],
+      conditions: ["changes", "greaterThan"],
+      operands: ["device", "integer"],
+      requiredContext: ["switchLevel deviceId", "threshold", "changes condition id", target],
+      mappingNotes: [
+        "changes.greaterThan은 50에서 51로 변할 때 참이다. 49에서 50은 기준과 같아 아직 거짓이고, 51에서 52는 이미 초과 중이므로 새 진입이 아니다.",
+        "기준 초과 상태에서 매번 평가하려면 greaterThan만 사용한다. 경계값까지 포함하는 이상 조건과 구분한다.",
+        "기준값과 대상 명령을 요청에 맞추고 changes.id는 이 진입 조건의 식별자로 채운다."
+      ],
+      ...switchRule("Turn on an indicator when the level crosses above 50 percent", {
+        changes: { id: "<levelRiseConditionId>", greaterThan: levelThreshold(50) }
+      })
+    },
+    {
+      id: "contact-open-sleep-recheck",
+      title: "Wait after a door opens and recheck its state",
+      summary: "문이 열리면 5분 기다린 뒤 같은 문이 그때 열려 있을 경우에만 표시등을 켭니다.",
+      sourceName: PROJECT_TEMPLATE_SOURCE,
+      sourceUrl: SMARTTHINGS_RULES_GUIDE,
+      sourceExamplePath: "Rules guide / Actions / if, sleep + Operands / trigger",
+      patternKind: "derived",
+      tags: ["contact", "door", "window", "sleep", "recheck", "nested-if"],
+      aliases: [
+        "기다렸다가 다시 확인", "대기 후 재확인", "문 열림 재검사", "잠시 후에도 열려 있으면",
+        "door still open after delay", "check again after waiting", "sleep then recheck"
+      ],
+      constructs: ["if", "sleep", "command"],
+      triggerCapabilities: ["contactSensor"],
+      actionCapabilities: ["switch"],
+      conditions: ["equals"],
+      operands: ["device", "string", "integer", "trigger"],
+      commands: ["on"],
+      requiredContext: ["contactSensor deviceId", "duration and unit", target],
+      mappingNotes: [
+        "바깥 if의 열림 감지로 시작한다. sleep의 5분은 요청에 맞춘다. 안쪽 if는 같은 센서를 trigger=Never로 다시 읽으며 새 실행을 시작하지 않는다.",
+        "중간에 닫혔다 다시 열려도 확인 시점에 열려 있으면 조건은 참이다. 5분간 계속 열려 있어야 한다면 remains를 검토한다.",
+        "다시 열렸을 때 이전 대기를 취소하거나 중복 실행을 막는 처리는 없다. 확인 시점에 닫혀 있으면 명령을 보내지 않는다."
+      ],
+      example: {
+        name: "Check the same door again after five minutes",
+        actions: [{ if: {
+          ...doorOpen("Always"),
+          then: [
+            { sleep: { duration: { value: { integer: 5 }, unit: "Minute" } } },
+            { if: { ...doorOpen("Never"), then: [switchAction("<targetSwitchDeviceId>", "on")] } }
+          ]
+        } }]
+      }
+    }
+  ];
+}
 
 export const RULE_REFERENCE_CATALOG: readonly RuleReference[] = [
   {
@@ -734,120 +1242,7 @@ export const RULE_REFERENCE_CATALOG: readonly RuleReference[] = [
       ]
     }
   },
-  {
-    id: "humidity-less-than-with-switch-precondition",
-    title: "Humidity below threshold with switch off precondition",
-    summary:
-      "습도가 기준보다 낮고 가습기가 꺼져 있을 때만 switch on command를 실행하는 plain comparison + trigger precondition 패턴.",
-    sourceName: "SmartThings Rules guide",
-    sourceUrl: SMARTTHINGS_RULES_GUIDE,
-    sourceExamplePath: "Rules guide / Conditions / comparison with trigger precondition",
-    patternKind: "derived",
-    tags: [
-      "humidity",
-      "relativeHumidityMeasurement",
-      "threshold",
-      "comparison",
-      "humidifier",
-      "precondition",
-      "state-gate"
-    ],
-    aliases: [
-      "습도",
-      "가습기",
-      "습도가 낮으면",
-      "습도가 35 이하면",
-      "습도가 35 미만이면",
-      "습도가 기준 이하면",
-      "습도가 기준 미만이면",
-      "습도가 기준 이상이면",
-      "습도가 기준 초과면",
-      "이하면 항상",
-      "미만이면 항상",
-      "이상이면 항상",
-      "초과면 항상",
-      "humidity below threshold",
-      "humidity less than threshold",
-      "humidity at or below threshold",
-      "humidity greater than threshold",
-      "humidity at or above threshold",
-      "turn on humidifier when humidity is low",
-      "only if humidifier is off"
-    ],
-    constructs: ["if", "command"],
-    triggerCapabilities: ["relativeHumidityMeasurement"],
-    actionCapabilities: ["switch"],
-    conditions: ["and", "lessThan", "equals"],
-    operands: ["device", "integer", "string", "trigger"],
-    commands: ["on"],
-    requiredContext: [
-      "humidity sensor deviceId",
-      "humidity threshold",
-      "humidifier switch deviceId"
-    ],
-    mappingNotes: [
-      "lessThan은 현재 측정값이 threshold보다 낮은지 평가하는 plain comparison 대표 예시다.",
-      "루틴의 이하/이상/미만/초과 표현도 같은 comparison shape를 쓰며, 실제 의도에 맞게 lessThan 계열 operator만 바꿔 작성한다.",
-      "humidity 조건은 Rule을 시작해야 하므로 trigger=\"Always\"로 둔다.",
-      "humidifier switch off 조건은 중복 on command를 줄이는 gate이므로 trigger=\"Never\"로 둔다.",
-      "기준 아래로 진입하는 순간만 필요하면 changes 예시를, 진입 순간과 gate 조건을 함께 쓰려면 changes-with-precondition 예시를 검토한다.",
-      "기준 미만 상태가 일정 시간 유지되어야 하면 remains + comparison 예시를 검토한다."
-    ],
-    example: {
-      name: "Turn on humidifier when humidity is below threshold",
-      actions: [
-        {
-          if: {
-            and: [
-              {
-                lessThan: {
-                  left: {
-                    device: {
-                      devices: ["<humiditySensorDeviceId>"],
-                      component: "main",
-                      capability: "relativeHumidityMeasurement",
-                      attribute: "humidity",
-                      trigger: "Always"
-                    }
-                  },
-                  right: { integer: 35 }
-                }
-              },
-              {
-                equals: {
-                  left: {
-                    device: {
-                      devices: ["<humidifierDeviceId>"],
-                      component: "main",
-                      capability: "switch",
-                      attribute: "switch",
-                      trigger: "Never"
-                    }
-                  },
-                  right: { string: "off" }
-                }
-              }
-            ],
-            then: [
-              {
-                command: {
-                  devices: ["<humidifierDeviceId>"],
-                  commands: [
-                    {
-                      component: "main",
-                      capability: "switch",
-                      command: "on",
-                      arguments: []
-                    }
-                  ]
-                }
-              }
-            ]
-          }
-        }
-      ]
-    }
-  },
+  humidityReference("lessThan"),
   {
     id: "switch-level-remains-less-than",
     title: "Switch level remains below threshold",
@@ -861,19 +1256,14 @@ export const RULE_REFERENCE_CATALOG: readonly RuleReference[] = [
       "밝기",
       "레벨",
       "디머",
-      "기준보다 낮으면",
-      "기준 이하로 유지되면",
-      "기준 이상으로 유지되면",
+      "기준보다 낮은 상태가 지속되면",
       "기준 미만으로 유지되면",
-      "기준 초과로 유지되면",
       "임계값",
       "유지되면",
       "brightness",
       "dimmer level",
       "level stays below",
       "brightness remains low",
-      "level remains at or below threshold",
-      "level remains at or above threshold",
       "dimmer below threshold for seconds",
       "level remains less than threshold"
     ],
@@ -945,26 +1335,18 @@ export const RULE_REFERENCE_CATALOG: readonly RuleReference[] = [
     tags: ["changes", "threshold", "level", "dimmer", "one-shot", "edge-trigger"],
     aliases: [
       "기준 아래로 바뀌면",
-      "기준 이하로 바뀌면",
-      "기준 이상으로 바뀌면",
       "기준 미만으로 바뀌면",
-      "기준 초과로 바뀌면",
-      "값이 내려가면",
+      "기준 미만으로 내려가면",
       "한 번만 실행",
       "진입할 때",
       "변화할 때",
       "변할 때",
       "바뀔 때",
-      "상태가 바뀌면",
       "변경될 때",
       "changes",
-      "when value changes",
-      "when level changes",
       "when level drops below",
       "when brightness changes below",
       "when level becomes less than",
-      "when level becomes at or below threshold",
-      "when level becomes at or above threshold",
       "falls below threshold"
     ],
     constructs: ["if", "command"],
@@ -1041,8 +1423,7 @@ export const RULE_REFERENCE_CATALOG: readonly RuleReference[] = [
     aliases: [
       "기준 아래로 바뀔 때 스위치가 켜져 있으면",
       "기준 아래로 진입할 때 스위치가 켜져 있으면",
-      "바뀌는 순간 스위치가 켜져 있으면",
-      "변하는 순간 다른 조건이 맞으면",
+      "밝기가 기준 미만으로 내려갈 때 스위치가 켜져 있으면",
       "changes with state gate",
       "level change with state gate",
       "edge trigger with gate"
@@ -1445,8 +1826,31 @@ export const RULE_REFERENCE_CATALOG: readonly RuleReference[] = [
         }
       ]
     }
-  }
+  },
+  ventilationReference(),
+  humidityReference("lessThanOrEquals"),
+  humidityReference("greaterThan"),
+  humidityReference("greaterThanOrEquals"),
+  ...logicReferences(),
+  ...stateReferences(),
+  ...branchReferences()
 ];
+
+// Index only positive metadata. Notes often describe when to use a different
+// example and would make an unrelated rule match the same search.
+const searchIndex = RULE_REFERENCE_CATALOG.map(reference => {
+  const labels = [
+    reference.id, reference.title, ...reference.tags, ...reference.aliases,
+    ...reference.constructs, ...reference.triggerCapabilities, ...reference.actionCapabilities,
+    ...reference.conditions, ...reference.operands, ...reference.commands
+  ].map(normalize);
+  return { reference, labels: new Set(labels), tokens: new Set(labels.flatMap(splitQueryTerms)) };
+});
+
+// Compact public catalog only. No user inventory or example bodies in guidance.
+export const ruleReferenceIndex = RULE_REFERENCE_CATALOG.map(
+  ({ id, summary }) => `Example: ${id} — ${summary.replace(/\s+/gu, " ").trim()}`
+);
 
 export function searchRuleReferences(
   filters: RuleReferenceSearchFilters = {}
@@ -1454,10 +1858,10 @@ export function searchRuleReferences(
   const normalized = normalizeFilters(filters);
   const hasFilters = hasActiveFilters(normalized);
 
-  return RULE_REFERENCE_CATALOG.map((reference, index) => ({
-    reference,
+  return searchIndex.map((entry, index) => ({
+    reference: entry.reference,
     index,
-    score: scoreReference(reference, normalized)
+    score: scoreReference(entry, normalized)
   }))
     .filter(({ score }) => !hasFilters || score.value > 0)
     .sort((left, right) => {
@@ -1490,7 +1894,164 @@ export function referenceFiltersFromUrl(url: string): RuleReferenceSearchFilters
   };
 }
 
+type SearchPattern = {
+  field: "conditions" | "operands" | "tags";
+  value: string;
+};
+
+// A clock inside a range is an operand, not an every.specific schedule.
+// Keep this separate from "and" in prose, "not present" and "at or below".
+function searchPattern(text: string): SearchPattern | undefined {
+  const operator = /^(and|or|not|between)(?:\s*조건)?$/u.exec(text);
+  if (operator) return { field: "conditions", value: operator[1] };
+
+  const timeWindow =
+    /시간대|시간\s*(?:범위|구간)|\btime (?:range|window)\b/u.test(text) ||
+    (/\bbetween\b/u.test(text) && looksLikeSpecificTimeQuery(text)) ||
+    /\d{1,2}\s*[~–-]\s*\d{1,2}\s*시(?!간)/u.test(text) ||
+    /\d{1,2}\s*(?:시(?!간)|:\d{2}|am|pm)(?:\s*\d{1,2}분)?\s*(?:부터|에서|[~–-]|와|과)/u.test(text) ||
+    /(?:시(?!간)|:\d{2})\s*(?:사이|까지)|\bfrom \d{1,2}(?::\d{2})?\s*(?:am|pm)? to \d/u.test(text);
+  if (timeWindow) return { field: "conditions", value: "between" };
+
+  const negativeState =
+    /부정 조건|(?:켜져|켜진|켜짐|\bon\b)[^,.\n]{0,12}(?:않|아니|아닐)|\b(?:not on|unless|negated condition|not[. ]equals)\b/u.test(text);
+  if (negativeState) return { field: "conditions", value: "not" };
+
+  const mode = /모드|\bmodes?\b/u.test(text);
+  const alternatives = /또는|혹은|중\s*하나|하나라도|\b(?:either|or|any of)\b/u.test(text);
+  const logicContext = mode || /조건|만족|센서|모션|움직임|감지|외출|야간|\b(?:conditions?|sensors?|motion|away|night)\b/u.test(text);
+  const symbolic = /^[a-z]\s+(or|and|또는|혹은)\s+[a-z](?:$|[가-힣])/u.exec(text);
+  if ((alternatives && (logicContext || symbolic)) ||
+      (mode && /이나|모드나|이거나/u.test(text))) {
+    return { field: "conditions", value: "or" };
+  }
+  if (mode && /집\s*모드|외출|귀가|야간|장소|위치|\b(?:home|away|night|location)\b/u.test(text)) {
+    return { field: "operands", value: "location" };
+  }
+
+  const both = symbolic?.[1] === "and" ||
+    /둘\s*다|양쪽\s*모두|동시에\s*(?:만족|감지)|모두\s*만족/u.test(text) ||
+    (/(?:센서|조건|모션|감지|\b(?:sensors?|conditions?)\b)/u.test(text) && /모두|전부|\b(?:both|all)\b/u.test(text));
+  if (both) return { field: "tags", value: "all-of" };
+  if (looksLikeSpecificTimeQuery(text) || /특정 시각|정해진 시각|\bspecific time\b/u.test(text)) {
+    return { field: "tags", value: "schedule" };
+  }
+  if (/버튼|\bbutton\b/u.test(text)) return { field: "tags", value: "button" };
+}
+
+interface QueryIntent {
+  pattern?: SearchPattern;
+  comparisons: Set<Comparison>;
+  measurement?: string;
+  timing?: "changes" | "remains";
+  delayedAction?: boolean;
+  recheckSource?: "motionSensor" | "switch";
+}
+
+function switchTransition(text: string): "on" | "off" | undefined {
+  const korean = /(켜|꺼)(?:지(?:는|면)|질\s*때|졌을\s*때|진\s*순간|짐\s*(?:상태)?(?:으)?로\s*(?:바뀌|바뀔|변|전환))/u.exec(text);
+  if (korean) return korean[1] === "켜" ? "on" : "off";
+  const english = /\bswitch (?:turns|becomes|(?:changes|goes) (?:from \w+ )?to) (on|off)\b/u.exec(text)
+    ?? /\b(on|off)\s*(?:상태)?(?:으)?로\s*(?:바뀌|바뀔|변|전환)/u.exec(text);
+  if (english) return english[1] === "on" ? "on" : "off";
+}
+
+// An end-of-delay check can succeed even if the condition was false in
+// the middle. Keep it separate from a continuous duration and a plain wait.
+function executionIntent(query: string, measurement: string | undefined, comparing: boolean): Omit<QueryIntent, "comparisons"> {
+  const contact = /문(?:이|을|은|\s|$)|열려|열린|열림|\b(?:door|window|contact)\b/u.test(query);
+  const motion = /모션|움직임|\bmotion\b/u.test(query);
+  const switchState = /스위치|켜짐|꺼짐|켜져|꺼져|\bswitch\b/u.test(query);
+  const delay = /(?:분|초|시간)\s*(?:뒤|후)|기다|대기|\b(?:sleep|wait|later|after|delay)\b/u.test(query);
+  const recheck = /재\s*(?:확인|검사)|다시\s*(?:확인|검사)|\brecheck\b|\bcheck\b.*\bagain\b/u.test(query) ||
+    (delay && /(?:후|뒤)에도|여전히|아직|\bstill\b/u.test(query)) ||
+    (contact && /(?:후|뒤|기다)[^,.\n]{0,25}(?:열려|확인)|\b(?:after|wait)\b.*\b(?:check|if open)\b/u.test(query));
+  if (recheck) {
+    // The available recheck uses a door. Report a different requested source
+    // as a partial structural match instead of claiming the same device.
+    const otherSource = !contact && (motion || switchState);
+    return {
+      pattern: { field: "tags", value: "recheck" },
+      ...(otherSource && { recheckSource: motion ? "motionSensor" : "switch" })
+    };
+  }
+
+  const duration = /(?:분|초|시간)\s*(?:간|동안|내내)|\bfor \w+ (?:seconds?|minutes?|hours?)\b/u.test(query);
+  const held = /유지|지속되|계속|\b(?:remains|stays|continuously)\b/u.test(query) ||
+    (duration && (comparing || contact || /없으면|없는|\b(?:no motion|inactive)\b/u.test(query)));
+  if (held) {
+    if (contact) return { timing: "remains", measurement: "contactSensor" };
+    if (motion) return { timing: "remains", measurement: "motionSensor" };
+    if (!measurement && switchState) return { timing: "remains", measurement: "switch" };
+    return { timing: "remains" };
+  }
+
+  const anyValue = /\bchanges\.operand\b|(?:상태|값)이?\s*바뀔\s*때마다|\bswitch (?:state changes|changes state)\b/u.test(query);
+  if (anyValue) return { timing: "changes", pattern: { field: "tags", value: "value-change" } };
+
+  if (comparing || measurement) {
+    const edge = /바뀌|바뀔|변하|변할 때|변경될 때|순간|진입|넘을 때|(?:낮아|작아|높아|커)질 때|\b(?:changes|drops|falls|rises|crosses|becomes|goes)\b/u.test(query);
+    return edge ? { timing: "changes" } : {};
+  }
+
+  const transition = switchTransition(query);
+  if (transition || /\bchanges\.equals\b/u.test(query)) {
+    return {
+      timing: "changes", delayedAction: delay,
+      pattern: { field: "tags", value: transition === "off" ? "switch-off-transition" : "switch-on-transition" }
+    };
+  }
+  if (/바뀌|바뀔|변할 때|변경될 때|진입할 때|\bchanges\b/u.test(query)) return { timing: "changes" };
+  if (query !== "sleep" && delay && !contact && !motion) {
+    return { pattern: { field: "tags", value: "timer" } };
+  }
+  if (/스위치가?\s*(?:이미\s*)?켜져\s*있(?:으|을|는)|\bswitch (?:is |is already |already )on\b/u.test(query)) {
+    return { pattern: { field: "tags", value: "conditional-trigger" } };
+  }
+  return {};
+}
+
+// Consume inclusive phrases before strict ones so e.g. "at or below" never
+// also produces "below". Keep multiple distinct comparisons in one request.
+function queryIntent(query: string): QueryIntent {
+  const comparisons = new Set<Comparison>();
+  let rest = query;
+  function take(operator: Comparison, pattern: RegExp) {
+    rest = rest.replace(pattern, () => {
+      comparisons.add(operator);
+      // Mark the removed comparison so "40 초과 시" cannot become "40 시".
+      return "#";
+    });
+  }
+  take("lessThanOrEquals", /<=|≤|이하|넘지\s*않|(?:낮|작)거나\s*같/gu);
+  take("greaterThanOrEquals", />=|≥|적어도|(?:높|크)거나\s*같/gu);
+  take("lessThanOrEquals", /\b(?:lessthanorequals|at or below|at most|no more than|(?:less|lower) than or equal(?:s| to)?|or (?:less|lower))\b/gu);
+  take("greaterThanOrEquals", /\b(?:greaterthanorequals|at or above|at least|no less than|(?:greater|higher) than or equal(?:s| to)?|or (?:more|higher))\b/gu);
+  // "기기 이상 감지" refers to a fault, not a numeric lower bound.
+  if (/^이상(?:이면|일 때)?$|[0-9]|기준|임계값|습도|온도|기온|밝기|레벨|수치|값/u.test(query)) {
+    take("greaterThanOrEquals", /이상/gu);
+  }
+  take("lessThan", /<|미만|보다\s*(?:더\s*)?(?:낮|작|시원)|\b(?:lessthan|less than|below|under|cooler than|lower than)\b/gu);
+  take("greaterThan", />|초과|넘(?:으면|는|을 때)|보다\s*(?:더\s*)?(?:높|크)|\b(?:greaterthan|greater than|more than|above|over|exceeds?|higher than)\b/gu);
+
+  const indoorOutdoor = /실내|집 안|indoor|inside/u.test(query) && /실외|밖이|외부|바깥|outdoor|outside/u.test(query);
+  let measurement: string | undefined;
+  if (/습도|\b(?:rh|humidity|relativehumiditymeasurement)\b/u.test(query)) {
+    measurement = "relativeHumidityMeasurement";
+  } else if (indoorOutdoor || /온도|기온|환기|환풍|실내외|\d\s*(?:도|°)|\b(?:temperature|temperaturemeasurement|degrees?|ventilat(?:e|ion)|cooler outside)\b/u.test(query)) {
+    measurement = "temperatureMeasurement";
+  } else if (/밝기|레벨|디머|\b(?:level|brightness|switchlevel|dimmer)\b/u.test(query)) {
+    measurement = "switchLevel";
+  }
+
+  const pattern = searchPattern(rest.trim());
+  // "Unless the switch is on" contains a positive state phrase inside a negation.
+  if (pattern?.value === "not") return { comparisons, measurement, pattern };
+  return { comparisons, measurement, pattern, ...executionIntent(query, measurement, comparisons.size > 0) };
+}
+
 interface NormalizedFilters {
+  intent: QueryIntent;
   query: string;
   queryTerms: string[];
   constructs: Set<string>;
@@ -1503,7 +2064,11 @@ interface NormalizedFilters {
   limit: number;
 }
 
+const GENERIC_TERMS = new Set(["on", "off", "켜기", "끄기", "비교", "조건", "이상", "기준", "기기", "감지"]);
+const FULL_FILTER_BONUS = 1000;
+
 interface Score {
+  partial?: string;
   value: number;
   matchedFields: string[];
 }
@@ -1512,6 +2077,7 @@ function normalizeFilters(filters: RuleReferenceSearchFilters): NormalizedFilter
   const query = normalize(filters.query ?? "");
   return {
     query,
+    intent: queryIntent(query),
     queryTerms: queryTermsFor(query),
     constructs: normalizeSet(filters.constructs),
     triggerCapabilities: normalizeSet(filters.triggerCapabilities),
@@ -1524,70 +2090,128 @@ function normalizeFilters(filters: RuleReferenceSearchFilters): NormalizedFilter
   };
 }
 
+const rankedFields = [
+  ["triggerCapabilities", 12], ["actionCapabilities", 12], ["commands", 10],
+  ["constructs", 8], ["conditions", 7], ["operands", 6], ["tags", 5]
+] as const;
+
+const knownFilters = new Set(rankedFields.flatMap(([field]) =>
+  RULE_REFERENCE_CATALOG.flatMap(reference => reference[field].map(term => `${field}:${normalize(term)}`))
+));
+
 function hasActiveFilters(filters: NormalizedFilters): boolean {
-  return (
-    Boolean(filters.query) ||
-    filters.constructs.size > 0 ||
-    filters.triggerCapabilities.size > 0 ||
-    filters.actionCapabilities.size > 0 ||
-    filters.conditions.size > 0 ||
-    filters.operands.size > 0 ||
-    filters.commands.size > 0 ||
-    filters.tags.size > 0
-  );
+  return Boolean(filters.query) || rankedFields.some(([field]) => filters[field].size > 0);
 }
 
-function scoreReference(reference: RuleReference, filters: NormalizedFilters): Score {
+function scoreReference(entry: typeof searchIndex[number], filters: NormalizedFilters): Score {
+  const { reference, tokens, labels } = entry;
   const matchedFields: string[] = [];
+  const missingFilters: string[] = [];
   let value = 0;
+  for (const [field, weight] of rankedFields) {
+    if (!filters[field].size) continue;
+    const available = new Set(reference[field].map(normalize));
+    for (const key of filters[field]) {
+      if (available.has(key)) {
+        value += weight;
+        matchedFields.push(`${field}:${key}`);
+      } else if (missingFilters.length < 5) {
+        // Keep mismatch hints bounded and avoid echoing arbitrary input.
+        const missing = `${field}:${key}`;
+        missingFilters.push(knownFilters.has(missing) ? missing : field);
+      }
+    }
+  }
 
-  value += scoreList(reference.triggerCapabilities, filters.triggerCapabilities, 12, "triggerCapabilities", matchedFields);
-  value += scoreList(reference.actionCapabilities, filters.actionCapabilities, 12, "actionCapabilities", matchedFields);
-  value += scoreList(reference.commands, filters.commands, 10, "commands", matchedFields);
-  value += scoreList(reference.constructs, filters.constructs, 8, "constructs", matchedFields);
-  value += scoreList(reference.conditions, filters.conditions, 7, "conditions", matchedFields);
-  value += scoreList(reference.operands, filters.operands, 6, "operands", matchedFields);
-  value += scoreList(reference.tags, filters.tags, 5, "tags", matchedFields);
+  const complete = matchedFields.length > 0 && missingFilters.length === 0;
+  if (complete) value += FULL_FILTER_BONUS;
 
   if (filters.query) {
-    const exampleName =
-      typeof reference.example.name === "string" ? reference.example.name : "";
-    const searchable = [
-      reference.id,
-      reference.title,
-      reference.summary,
-      reference.sourceExamplePath,
-      exampleName,
-      ...reference.tags,
-      ...reference.aliases,
-      ...reference.constructs,
-      ...reference.triggerCapabilities,
-      ...reference.actionCapabilities,
-      ...reference.conditions,
-      ...reference.operands,
-      ...reference.commands,
-      ...reference.requiredContext,
-      ...reference.mappingNotes
-    ]
-      .map(normalize)
-      .join(" ");
-
-    if (searchable.includes(filters.query)) {
-      value += 10;
-      matchedFields.push(`query:${filters.query}`);
+    // A complete ID is a lookup, even if the words also describe another pattern.
+    if (filters.query === normalize(reference.id)) {
+      return { value: value + 300, matchedFields: [...matchedFields, "query:" + filters.query],
+        partial: missingFilters.length ? missingFilters.join(", ") : undefined };
+    }
+    const { comparisons, measurement, timing, pattern } = filters.intent;
+    // A plain contact hold must not silently acquire a second appliance condition.
+    if (reference.tags.includes("cooling-gate") && timing === "remains" && measurement === "contactSensor" &&
+        !/냉방|에어컨|cool|aircondition|air condition/u.test(filters.query) && !complete) {
+      return { value: 0, matchedFields: [] };
+    }
+    const missing = [...comparisons].filter(op => !reference.conditions.includes(op));
+    const wrongMeasurement = measurement && !reference.triggerCapabilities.includes(measurement);
+    const needsPlain = !timing && comparisons.size > 0 &&
+      !filters.conditions.has("changes") && !filters.conditions.has("remains") &&
+      (measurement || /항상|매번|\b(?:always|every time)\b/u.test(filters.query));
+    const wrongTiming = timing ? !reference.conditions.includes(timing)
+      : needsPlain && reference.conditions.some(key => key === "changes" || key === "remains");
+    const wrongPattern = pattern && !reference[pattern.field].includes(pattern.value);
+    if (missing.length || wrongMeasurement || wrongTiming || wrongPattern) {
+      // Honor a directly conflicting explicit filter, but never use a generic
+      // match (e.g. actionCapabilities=switch) to reverse a comparison.
+      const explicitComparison = reference.conditions.some(key =>
+        Object.hasOwn(comparisonTypes, key) && filters.conditions.has(normalize(key))
+      );
+      if (!complete || (missing.length && !explicitComparison) ||
+          (wrongMeasurement && !filters.triggerCapabilities.size) ||
+          (wrongTiming && !filters.conditions.size) || (wrongPattern && !filters[pattern.field].size)) {
+        return { value: 0, matchedFields: [] };
+      }
+      const unmatched = [
+        ...missing, ...(wrongMeasurement ? [measurement] : []),
+        ...(wrongTiming ? [timing ?? "plain comparison"] : []), ...(wrongPattern ? [pattern.value] : [])
+      ];
+      return { value, matchedFields, partial: unmatched.join(", ") };
     }
 
+    const hits = new Set<string>();
+    for (const op of comparisons) hits.add(normalize(op));
+    if (measurement) hits.add(normalize(measurement));
+    if (timing) hits.add(timing);
+    if (pattern) hits.add(pattern.value);
+
+    // The mode OR example can demonstrate the operator, not device operands.
+    if (pattern?.value === "or" && !reference.operands.includes("device") &&
+        /센서|모션|움직임|\b(?:motion|sensors?)\b/u.test(filters.query)) {
+      missingFilters.push("operands:device");
+    }
+    if (filters.intent.delayedAction && !reference.constructs.includes("sleep")) {
+      missingFilters.push("constructs:sleep");
+    }
+    const { recheckSource } = filters.intent;
+    if (recheckSource && !reference.triggerCapabilities.includes(recheckSource)) {
+      missingFilters.push(`triggerCapabilities:${recheckSource}`);
+    }
+
+    const exact = labels.has(filters.query);
+    if (exact) hits.add(filters.query);
     for (const term of filters.queryTerms) {
-      if (searchable.includes(term)) {
-        value += 3;
-        matchedFields.push(`query:${term}`);
+      if (tokens.has(term)) hits.add(term);
+    }
+    const meaningful = exact || [...hits].some(term => !GENERIC_TERMS.has(term));
+    if (meaningful) {
+      for (const term of hits) matchedFields.push(`query:${term}`);
+      value += (exact ? 40 : 0) + Math.min(hits.size, 20) * 3;
+      // A switch gate adds a real requirement. Prefer the simpler edge
+      // unless the request also calls for a precondition.
+      if (timing === "changes" && comparisons.size) {
+        const gate = /선행\s*조건|켜져|다른 조건|\b(?:precondition|gate|while|only if)\b/u.test(filters.query);
+        if (reference.tags.includes("state-gate") === gate) value += 120;
+      }
+      // Prefer a plain threshold over examples that additionally require
+      // an edge, duration or second comparison unless specifically requested.
+      if (comparisons.size && !timing) {
+        const simple = !reference.conditions.some(key => key === "changes" || key === "remains");
+        const sameSize = reference.conditions.filter(key => Object.hasOwn(comparisonTypes, key)).length === comparisons.size;
+        if (simple && sameSize) value += 120;
       }
     }
   }
 
   return {
     value,
-    matchedFields: [...new Set(matchedFields)]
+    matchedFields,
+    partial: missingFilters.length ? missingFilters.join(", ") : undefined
   };
 }
 
@@ -1601,17 +2225,13 @@ function queryTermsFor(query: string): string[] {
   for (const term of baseTerms) {
     addQueryTerms(terms, [term]);
     addQueryTerms(terms, singularEnglishTerm(term));
-    addQueryTerms(terms, QUERY_TERM_EXPANSIONS[term] ?? []);
+    if (Object.hasOwn(QUERY_TERM_EXPANSIONS, term)) addQueryTerms(terms, QUERY_TERM_EXPANSIONS[term]);
   }
 
   for (const [phrase, expansions] of QUERY_PHRASE_EXPANSIONS) {
     if (query.includes(normalize(phrase))) {
       addQueryTerms(terms, expansions);
     }
-  }
-
-  if (looksLikeSpecificTimeQuery(query)) {
-    addQueryTerms(terms, ["specific", "schedule", "time"]);
   }
 
   return [...terms].filter(
@@ -1623,7 +2243,7 @@ function looksLikeSpecificTimeQuery(query: string): boolean {
   return (
     /\b\d{1,2}(?::\d{2})?\s*(?:am|pm)\b/u.test(query) ||
     /\b(?:at|by)\s+\d{1,2}(?::\d{2})?\b/u.test(query) ||
-    /(?:오전|오후)?\s*\d{1,2}\s*시(?:\s*\d{1,2}\s*분)?(?:에|마다)?/u.test(query)
+    /\d{1,2}(?:\s*시(?!간)|:\d{2})/u.test(query)
   );
 }
 
@@ -1631,7 +2251,7 @@ function splitQueryTerms(value: string): string[] {
   return normalize(value)
     .split(/[\s,./:_-]+/u)
     .map((term) => term.trim())
-    .filter((term) => term.length > 1 && !QUERY_STOP_WORDS.has(term));
+    .filter((term) => term.length > 1 && !/^\d+$/u.test(term) && !QUERY_STOP_WORDS.has(term));
 }
 
 function addQueryTerms(target: Set<string>, values: readonly string[] | string): void {
@@ -1650,27 +2270,6 @@ function singularEnglishTerm(term: string): string[] {
   return [];
 }
 
-function scoreList(
-  values: string[],
-  filters: Set<string>,
-  weight: number,
-  fieldName: string,
-  matchedFields: string[]
-): number {
-  if (filters.size === 0) {
-    return 0;
-  }
-
-  const normalizedValues = new Set(values.map(normalize));
-  let score = 0;
-  for (const filter of filters) {
-    if (normalizedValues.has(filter)) {
-      score += weight;
-      matchedFields.push(`${fieldName}:${filter}`);
-    }
-  }
-  return score;
-}
 
 function toSearchResult(
   reference: RuleReference,
@@ -1682,8 +2281,9 @@ function toSearchResult(
     ...summary,
     score: score.value,
     matchedFields: score.matchedFields,
-    matchReason:
-      score.matchedFields.length > 0
+    matchReason: score.partial
+      ? `Partial match (${score.matchedFields.join(", ")}). Unmatched: ${score.partial}.`
+      : score.matchedFields.length > 0
         ? `Matched ${score.matchedFields.join(", ")}`
         : hasFilters
           ? "No explicit field match"
@@ -1730,5 +2330,5 @@ function normalizeLimit(limit: number | undefined): number {
 }
 
 function normalize(value: string): string {
-  return value.trim().toLowerCase();
+  return value.normalize("NFKC").trim().toLowerCase().replace(/\s+/gu, " ");
 }

@@ -4,7 +4,7 @@ import { DeviceIcon, IconWell } from "./ui";
 import { firstRuleIconTarget } from "../../../worker/src/device-appearance";
 import type { ApplyReview } from "./apply-contract";
 import { stableJson } from "./apply-contract";
-import { diffRule, type RuleJson } from "./draft-model";
+import type { RuleJson } from "./draft-model";
 
 import { useReviewTransport } from "./editor-services";
 const completed = (review: ApplyReview) => review.state === 'updated' || review.state === 'reconciled';
@@ -25,7 +25,7 @@ export function RuleApply({locationId,locationName,ruleId,original,draft,pending
   const dialog = useRef<HTMLDialogElement>(null);
   const inFlight = useRef(false);
   const storageKey = `rule-editor-apply:${locationId}:${ruleId}`;
-  const changeCount = diffRule(original,draft).length;
+  const changeCount = summaries.length;
   const changed = changeCount > 0;
   const currentDraft = stableJson(draft);
   const stale = !!preparedDraft && preparedDraft !== currentDraft;
@@ -87,7 +87,7 @@ export function RuleApply({locationId,locationName,ruleId,original,draft,pending
       </header>
       <div className="editor-review-body">
         <div className="editor-review-rule"><DeviceIcon targets={iconTarget ? [iconTarget] : []} fallback="automation"/><strong>{String(review?.before.name ?? original.name)}</strong></div>
-        <div className="editor-review-location"><IconWell><MapPin size={20} aria-hidden="true" /></IconWell><span>{locationName || '선택한 위치'}</span></div>
+        <div className="editor-review-location"><IconWell><MapPin size={20} aria-hidden="true" /></IconWell><span>{locationName || '선택한 장소'}</span></div>
         {busy && <p role="status">{review?.state==='applying'?'저장 및 반영 확인 중…':'최신 정보 확인 중…'}</p>}
         {error && <p className="editor-validate" role="alert">{error}</p>}
         {review && <>
@@ -102,7 +102,7 @@ export function RuleApply({locationId,locationName,ruleId,original,draft,pending
           </>}
           <details className="editor-disclosure"><summary>기존 룰 전체 JSON</summary><pre>{JSON.stringify(review.before,null,2)}</pre></details>
           <details className="editor-disclosure"><summary>저장할 전체 JSON</summary><pre>{JSON.stringify(review.ruleJson,null,2)}</pre></details>
-          <details className="editor-disclosure editor-review-target-details"><summary>대상 식별 정보</summary><dl className="editor-apply-target"><dt>위치</dt><dd>{review.locationId}</dd><dt>Rule</dt><dd>{review.ruleId}</dd></dl></details>
+          <details className="editor-disclosure editor-review-target-details"><summary>대상 식별 정보</summary><dl className="editor-apply-target"><dt>장소</dt><dd>{review.locationId}</dd><dt>Rule</dt><dd>{review.ruleId}</dd></dl></details>
           {review.result && <details className="editor-disclosure"><summary>요청·응답·같은 PAT 재조회 결과</summary><pre>{JSON.stringify(review.result,null,2)}</pre></details>}
           {review.currentRule && <details className="editor-disclosure"><summary>현재 룰 재조회 결과</summary><pre>{JSON.stringify(review.currentRule,null,2)}</pre></details>}
         </>}

@@ -9,8 +9,10 @@ import {
 import { Link, useBlocker, useSearchParams } from "react-router-dom";
 import { getSessionStatus, messageFromError } from "../api/client";
 import { isConnectionError, smartThingsReader, type ListedRule, type RuleReader } from "./api";
-import { demoReader } from "./demo";
-import { DeviceIcon, DeviceIconsProvider } from "./ui";
+import { demoReader, demoStart } from "./demo";
+import { DemoRuleInfo } from "./DemoRuleInfo";
+import { DeviceIcon } from "./ui";
+import { DeviceIconsProvider } from "./web-device-icons";
 import { SemanticIcon } from "./SemanticIcon";
 import { createContextPool } from "./command-context";
 import { deviceNamesFor } from "./display-model";
@@ -35,16 +37,13 @@ type Read<T> = (signal: AbortSignal) => Promise<T>;
 type Snapshot = { source: RuleJson; draft: RuleJson };
 
 const LEAVE_DRAFT_MESSAGE = "계속하면 이 탭에 있는 Rule 초안과 편집 중인 입력이 지워집니다. 계속할까요?";
-const MISSING_CONNECTION = "연결 화면에서 SmartThings PAT를 등록하면 실제 위치와 Rule을 조회할 수 있습니다.";
+const MISSING_CONNECTION = "연결 화면에서 SmartThings PAT를 등록하면 실제 장소와 Rule을 조회할 수 있습니다.";
 const EXPIRED_CONNECTION = "SmartThings 연결이 만료되었거나 해제되었습니다. 연결 화면에서 인증을 확인하세요.";
 
 export default function RuleEditorApp() {
   const [params] = useSearchParams();
-  return <ReviewTransportProvider transport={webReviewTransport}>{params.get("demo") === "1" ? <DemoEditor /> : <LiveEditor />}</ReviewTransportProvider>;
-}
-
-function DemoEditor() {
-  return <Workspace reader={demoReader} demo />;
+  if (params.get("demo") === "1") return <Workspace reader={demoReader} demo />;
+  return <ReviewTransportProvider transport={webReviewTransport}><LiveEditor /></ReviewTransportProvider>;
 }
 
 function LiveEditor() {
@@ -134,7 +133,7 @@ function LiveEditor() {
           ) : access.state === "missing" ? (
             <EmptyState icon={<PlugZap size={25} />} title="SmartThings 연결이 필요합니다" message={access.message}>
               <Link className="editor-button editor-button--primary" to="/connect">SmartThings 연결 <ArrowRight size={16} /></Link>
-              <Link className="editor-button editor-button--text" to="/?demo=1">예시 데이터로 둘러보기</Link>
+              <Link className="editor-button editor-button--text" to="/?demo=1">체험 모드</Link>
             </EmptyState>
           ) : (
             <EmptyState icon={<PlugZap size={25} />} title="연결 상태를 확인하지 못했습니다" message={access.message} error>
@@ -142,7 +141,7 @@ function LiveEditor() {
                 setAccess({ state: "checking" });
                 void checkAccess();
               }}>다시 확인</button>
-              <Link className="editor-button editor-button--text" to="/?demo=1">예시 데이터로 둘러보기</Link>
+              <Link className="editor-button editor-button--text" to="/?demo=1">체험 모드</Link>
             </EmptyState>
           )}
         </div>
@@ -158,15 +157,15 @@ export function EditorShell({ demo = false, labs = false, children, locationCont
           <div className="editor-brand">
             <div>
               <span className="editor-brand-name">Rules Copilot</span>
-              <span className="editor-brand-caption">{demo ? "예시 데이터 · 연결 없음" : labs ? "실험실 · 변경 검토 후 적용" : "로컬 편집기 · 변경 검토 후 적용"}</span>
+              <span className="editor-brand-caption" data-demo={demo}>{demo ? "체험 모드" : labs ? "실험실 · 변경 검토 후 적용" : "로컬 편집기 · 변경 검토 후 적용"}</span>
             </div>
           </div>
           {locationControl}
           <nav aria-label="편집기 메뉴">
-            <Link className="editor-button editor-button--outline" to={demo ? "/" : "/connect"}
-              aria-label={demo ? "실제 조회 화면" : "SmartThings 연결"}>
+            <Link className="editor-button editor-button--outline" to={demo ? (labs ? "/labs/rules" : "/") : "/connect"}
+              aria-label={demo ? "내 룰 열기" : "SmartThings 연결"}>
               {demo ? <ArrowRight size={16} aria-hidden="true" /> : <PlugZap size={16} aria-hidden="true" />}
-              <span className="editor-nav-label">{demo ? "실제 조회 화면" : "SmartThings 연결"}</span>
+              <span className="editor-nav-label">{demo ? "내 룰 열기" : "SmartThings 연결"}</span>
             </Link>
           </nav>
         </div>
@@ -191,10 +190,10 @@ function Workspace({ reader, demo = false, expiresAt, onConnectionError, notice 
   onConnectionError?: () => void;
   notice?: ReactNode;
 }) {
-  const [locationId, setLocationId] = useState("");
-  const [ruleId, setRuleId] = useState("");
+  const [locationId, setLocationId] = useState(demo ? demoStart.locationId : "");
+  const [ruleId, setRuleId] = useState(demo ? demoStart.ruleId : "");
   const [query, setQuery] = useState("");
-  const [libraryOpen, setLibraryOpen] = useState(true);
+  const [libraryOpen, setLibraryOpen] = useState(!demo);
   const focusAfterLoad = useRef<string | null>(null);
   const [locationRefresh, setLocationRefresh] = useState(0);
   const [listRefresh, setListRefresh] = useState(0);
@@ -291,10 +290,10 @@ function Workspace({ reader, demo = false, expiresAt, onConnectionError, notice 
   ) : [];
 
   const locationControl = <div className="editor-location-control">
-    <label className="command-visually-hidden" htmlFor="editor-location">위치</label>
+    <label className="command-visually-hidden" htmlFor="editor-location">장소</label>
     <select id="editor-location" value={locationId} disabled={locations.state !== "ready" || !locations.data.length}
       onChange={(event) => chooseLocation(event.target.value)}>
-      <option value="">{locations.state === "loading" ? "위치 불러오는 중…" : "위치를 선택하세요"}</option>
+      <option value="">{locations.state === "loading" ? "장소 불러오는 중…" : "장소를 선택하세요"}</option>
       {locations.state === "ready" ? locations.data.map((item) => <option key={item.locationId} value={item.locationId}>
         {item.name}{locations.data.some(other => other.name === item.name && other.locationId !== item.locationId) ? ` · ${item.locationId.slice(-8)}` : ""}
       </option>) : null}
@@ -308,7 +307,7 @@ function Workspace({ reader, demo = false, expiresAt, onConnectionError, notice 
       <aside className={`editor-library${libraryOpen ? "" : " editor-library--collapsed"}`} aria-labelledby="rule-library-title">
         <button type="button" className="editor-mobile-library" aria-expanded={libraryOpen} aria-controls="editor-library-body"
           onClick={() => setLibraryOpen(open => !open)}>
-          <ListFilter size={17} aria-hidden="true" /><span>{libraryOpen ? "목록 접기" : "내 룰 목록"}<small>{location?.name ?? "위치를 선택하세요"}</small></span>
+          <ListFilter size={17} aria-hidden="true" /><span>{libraryOpen ? "목록 접기" : "룰 목록"}<small>{location?.name ?? "장소를 선택하세요"}</small></span>
           <ChevronRight size={17} aria-hidden="true" />
         </button>
         <div id="editor-library-body" className="editor-library-body">
@@ -330,10 +329,10 @@ function Workspace({ reader, demo = false, expiresAt, onConnectionError, notice 
             <div className="editor-inline-alert" role="alert">
               <span>{locations.message}</span>
               <button className="editor-button editor-button--text" type="button"
-                onClick={() => setLocationRefresh((revision) => revision + 1)}>위치 다시 조회</button>
+                onClick={() => setLocationRefresh((revision) => revision + 1)}>장소 다시 조회</button>
             </div>
           ) : locations.state === "ready" && !locations.data.length ? (
-            <p className="editor-muted editor-small">조회할 수 있는 위치가 없습니다.</p>
+            <p className="editor-muted editor-small">조회할 수 있는 장소가 없습니다.</p>
           ) : null}
           <label className="editor-search">
             <Search size={16} aria-hidden="true" />
@@ -343,25 +342,25 @@ function Workspace({ reader, demo = false, expiresAt, onConnectionError, notice 
           </label>
         </div>
         <div className="editor-list-label">
-          <span>{demo ? "예시" : "룰"}</span>
+          <span>룰</span>
           {rules.state === "ready" ? <span aria-live="polite">{visibleRules.length}개</span> : null}
         </div>
-        <RuleList rules={visibleRules} result={rules} selectedId={ruleId} onSelect={chooseRule} />
-        <div className="editor-library-foot">
+        <RuleList demo={demo} rules={visibleRules} result={rules} selectedId={ruleId} onSelect={chooseRule} />
+        {!demo && <div className="editor-library-foot">
           <span className="editor-link-dot" aria-hidden="true" />
-          {demo ? "예시 모드" : "SmartThings 연결됨"}
+          SmartThings 연결됨
           {expiresAt ? <span className="editor-expiry">만료 {formatExpiry(expiresAt)}</span> : null}
-        </div>
+        </div>}
         </div>
       </aside>
 
       <section className="editor-workspace" aria-label="Rule 작업 공간">
         {!location ? (
-          <EmptyState icon={<MapPin size={26} />} title="위치를 선택하세요"
-            message="위치를 선택하면 그 위치의 Rule 목록이 표시됩니다." />
+          <EmptyState icon={<MapPin size={26} />} title="장소를 선택하세요"
+            message="장소를 선택하면 해당 장소의 Rule 목록이 표시됩니다." />
         ) : !activeRule ? (
           <EmptyState icon={<SemanticIcon kind="automation" />} title="열어 볼 Rule을 선택하세요"
-            message={`${location.name} 위치의 Rule에서 실행 조건과 동작을 확인할 수 있습니다.`} />
+            message={`${location.name}의 룰에서 조건과 동작을 확인할 수 있습니다.`} />
         ) : detail.state === "loading" ? (
           <EmptyState icon={<RefreshCw size={24} className="editor-spin" />} title="Rule 원본 불러오는 중" busy />
         ) : detail.state === "error" ? (
@@ -371,11 +370,12 @@ function Workspace({ reader, demo = false, expiresAt, onConnectionError, notice 
         ) : original && draft && projection ? (
           <RuleDetail
             key={activeRule.id}
+            demo={demo}
             allowApply={!demo}
-            onSaved={() => { clearDraft(); setSavedRefresh(n=>n+1); }}
+            onSaved={demo ? undefined : () => { clearDraft(); setSavedRefresh(n=>n+1); }}
             rule={activeRule}
             locationName={location?.name}
-            commandData={{ locationId: activeLocationId, devices: listedDevices,
+            commandData={{ locationId: activeLocationId, devices: listedDevices, modes: reader.modes,
               load: contextPool, display: contextPool, onConnectionError }}
             original={original}
             draft={draft}
@@ -398,24 +398,25 @@ function Workspace({ reader, demo = false, expiresAt, onConnectionError, notice 
   );
 }
 
-export function RuleList({ rules, result, selectedId, onSelect }: {
+export function RuleList({ demo, rules, result, selectedId, onSelect }: {
+  demo?: boolean;
   rules: ListedRule[];
   result: ReadResult<ListedRule[]>;
   selectedId: string;
   onSelect: (id: string) => void;
 }) {
-  if (result.state === "idle") return <p className="editor-list-empty">위치 선택 대기 중</p>;
+  if (result.state === "idle") return <p className="editor-list-empty">장소 선택 대기 중</p>;
   if (result.state === "loading") return <p className="editor-list-empty" role="status">Rule 목록 불러오는 중…</p>;
   if (result.state === "error") return <p className="editor-list-empty editor-error" role="alert">{result.message}</p>;
   if (!rules.length) return (
     <p className="editor-list-empty">{result.state === "ready" && result.data.length > 0
       ? "검색 결과가 없습니다."
-      : "이 위치에 등록된 Rule이 없습니다."}</p>
+      : "이 장소에 등록된 Rule이 없습니다."}</p>
   );
   return (
     <ul className="editor-rule-list">
       {rules.map((rule) => (
-        <li key={rule.id}>
+        <li key={rule.id} className={demo ? "editor-demo-row" : undefined}>
           <button type="button" aria-pressed={rule.id === selectedId} onClick={() => onSelect(rule.id)}>
             <DeviceIcon targets={rule.iconTarget ? [rule.iconTarget] : []} fallback="automation"/>
             <span className="editor-list-rule-text">
@@ -423,8 +424,9 @@ export function RuleList({ rules, result, selectedId, onSelect }: {
               <span><RuleStatus status={rule.status} />{rules.some(other => other.id !== rule.id && other.name === rule.name) &&
                 <span className="editor-rule-short-id" title={rule.id}>{rule.id}</span>}</span>
             </span>
-            <ChevronRight size={16} aria-hidden="true" className="editor-list-chevron" />
+            {!demo && <ChevronRight size={16} aria-hidden="true" className="editor-list-chevron" />}
           </button>
+          {demo && <DemoRuleInfo ruleId={rule.id} />}
         </li>
       ))}
     </ul>
