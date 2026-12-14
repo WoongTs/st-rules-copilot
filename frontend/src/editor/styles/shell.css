@@ -172,6 +172,10 @@
   display: none;
 }
 
+.rule-editor .editor-layout--detail .editor-back-to-list {
+  display: none;
+}
+
 .rule-editor .editor-library-controls {
   display: grid;
   padding: 0;
@@ -583,7 +587,17 @@
     overflow-y: auto;
   }
 
-  /* Labs opens detail on its own route. Let the list use the full page. */
+  /* The list and detail share a workspace, but only one pane is visible here. */
+  .rule-editor .editor-layout--detail .editor-library,
+  .rule-editor .editor-library-notice:has(+ .editor-layout--detail),
+  .rule-editor .editor-location-control--detail {
+    display: none;
+  }
+
+  .rule-editor .editor-layout--detail .editor-back-to-list {
+    display: inline-flex;
+  }
+
   .rule-editor .editor-layout--list .editor-rule-list {
     max-height: none;
     overflow: visible;
