@@ -55,7 +55,7 @@ deployment version과 환경별 live 검증 원문은 공개 범위에 포함하
 
 ### MCP 편집기 연결
 
-- 기존 `/mcp`와 정식 권한으로 MCP Apps 지원 시 카드와 도구 15개를 제공한다. 미지원 시 세션 없이 기존 도구 13개를 유지한다. 두 경로의 카드 세션은 같은 사용자라도 교차 사용할 수 없다.
+- 기존 `/mcp`와 정식 권한으로 MCP Apps 지원 시 카드와 도구 15개를 제공한다. 미지원 시 앱 전용 선택지 조회를 제외한 14개 도구를 제공한다. 카드로 도구를 조회한 뒤 다른 텍스트 세션이나 정식 경로의 단일 OAuth 호출로도 같은 룰 원본을 열 수 있다. 두 경로의 세션은 같은 사용자라도 교차 사용할 수 없다.
 - 두 연결 안내에 정식 주소와 실험실 안내 한 줄이 표시된다.
 - 베타 설정이 없거나 꺼진 경우 `/mcp/beta`와 전용 메타데이터가 404이고 베타 동의 요청을 거절한다. 카드 자산의 직접 요청은 항상 차단한다.
 - 같은 클라이언트의 정식·베타 승인이 공존하며 재승인과 갱신으로 권한을 넓힐 수 없다. 쿠키 단독, 토큰 교차 사용, 혼합 범위와 다른 리소스를 거절한다.
@@ -137,12 +137,13 @@ deployment version과 환경별 live 검증 원문은 공개 범위에 포함하
 
 ## 3. MCP와 GPT Actions parity
 
-- MCP와 OpenAPI가 공통 12개 tool/operation 이름을 노출한다. 정식 MCP의 텍스트 환경에는 `getReconnectLink`를 포함한 13개, Actions에는 `setRuleStatusConfirmed`를 포함한 13개가 있다.
-- 같은 작업의 MCP/OpenAPI description이 `ai-instructions.ts` 원본과 일치한다.
+- MCP와 OpenAPI가 공통 12개 tool/operation 이름을 노출한다. 정식 OAuth MCP의 텍스트 환경에는 `getReconnectLink`, `previewRuleChange`를 포함한 14개, Actions에는 `setRuleStatusConfirmed`를 포함한 13개가 있다.
+- 공통 도구와 Actions의 설명은 `ai-instructions.ts`를 따른다. 원격 MCP의 편집 전용 설명은 원본 열기와 초안 검사에 `previewRuleChange`를 안내한다.
 - `getReconnectLink`는 `{}` 입력과 인증된 연결로 동작하며 SmartThings를 호출하지 않는다.
   PAT가 없어도 해당 연결에 묶인 10분짜리 링크를 반환하고 일반 `/connect`로 대체하지 않는다.
 - GPT Actions description은 300자 이하이다.
 - MCP initialize 응답에 전체 instructions가 있다.
+- 베타 경로 활성화나 카드 지원 여부와 관계없이 정식 서버와 도구 목록에 같은 출처의 대표 아이콘이 있다. 아이콘을 제공하기 위해 SmartThings를 추가 조회하지 않는다. 도구 실행 결과와 GPT Actions 명세에도 대표 이미지 주소가 없다.
 - `npm run --silent instructions:gpt`가 완결된 Builder 지침을 출력한다.
 - 제거된 `explicitInChatConfirmation`, `reviewSummary`, `reviewWarnings`가 MCP/OpenAPI
   입력과 write 결과에 없다.

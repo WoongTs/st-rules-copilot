@@ -351,7 +351,8 @@ actionApp.get("/rule-references/:referenceId", (c) => {
 });
 
 function buildOpenApi(request: Request, env: Env) {
-  // MCP Apps uses the standard grant. Card tools and the legacy beta grant are MCP-only.
+  // Actions retains the standard grant and its original schemas. MCP editor tools,
+  // icons and presentation sessions are not part of the Actions contract.
   const actionScopes = {
     [SMARTTHINGS_RULES_SCOPE]:
       "Read SmartThings locations, devices, and rules, and manage rules after explicit in-chat confirmation."

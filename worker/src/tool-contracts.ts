@@ -1,5 +1,11 @@
 import { z } from "zod";
+import type { Icon } from "@modelcontextprotocol/sdk/types.js";
 export { mcpRuleStatusChangesPaused, toolDescriptions, toolNames, toolSummaries } from "./ai-instructions";
+
+// Only advertised during MCP discovery, never in tool results or model instructions.
+export function mcpIcons(url: URL): Icon[] {
+  return [{ src: url.origin + "/st-rule-copilot-256.png", mimeType: "image/png", sizes: ["256x256"] }];
+}
 
 export const locationIdSchema = z
   .string()
@@ -25,7 +31,7 @@ export const ruleIdSchema = z
   .min(1)
   .describe("SmartThings Rule ID shown to the user.");
 
-// Editor sessions validate path components strictly. Keep the Actions and text MCP schemas intact.
+// Both OAuth MCP endpoints use the editor schemas. Actions and browser cookies retain their own schemas.
 export const editorId = z.string().regex(/^[\w-]{1,256}$/);
 export const editorRulesSchema = z.strictObject({ locationId: editorId });
 export const editorDetailSchema = editorRulesSchema.extend({ ruleId: editorId });

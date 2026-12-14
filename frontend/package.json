@@ -5,7 +5,7 @@
   "type": "module",
   "scripts": {
     "dev": "vite --host 127.0.0.1 --port 5173",
-    "build": "tsc --noEmit -p tsconfig.json && tsc --noEmit -p tsconfig.node.json && vite build && node scripts/build-mcp-card.mjs",
+    "build": "tsc --noEmit -p tsconfig.json && tsc --noEmit -p tsconfig.node.json && vite build && node scripts/build-mcp-card.mjs && node scripts/build-mcp-icon.mjs",
     "typecheck": "tsc --noEmit -p tsconfig.json && tsc --noEmit -p tsconfig.node.json",
     "test": "node --experimental-strip-types --test test/*.test.ts",
     "preview": "vite preview --host 127.0.0.1 --port 4173"
@@ -24,6 +24,7 @@
     "@types/react": "^19.2.7",
     "@types/react-dom": "^19.2.3",
     "@vitejs/plugin-react": "^5.1.2",
+    "sharp": "0.35.5",
     "typescript": "^5.9.3",
     "vite": "^7.3.8",
     "vite-plugin-singlefile": "2.3.4"

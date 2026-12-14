@@ -1,9 +1,9 @@
-import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
+import { CopilotServer } from "./copilot-server";
 import { renderAssistantInstructions } from "../ai-instructions";
 import { registerCopilotTools } from "../mcp";
 import { AppError, isPatRecoveryError } from "../errors";
 import type { Env } from "../types";
-import { BETA_PATH, CARD_ASSET } from "./config";
+import { CARD_ASSET } from "./config";
 import { failureMessage } from "./contract";
 import { PreviewError } from "./preview";
 import { editGuidance, registerRulePreview } from "./register";
@@ -36,10 +36,7 @@ async function safeRead<T>(run: () => T | Promise<T>): Promise<T> {
 }
 
 export function createEditorServer(env: Env, connectionId: string, request: Request, card: boolean) {
-  const info = new URL(request.url).pathname === BETA_PATH
-    ? { name: "rules-copilot-beta", version: "0.2.0" }
-    : { name: "smartthings-rules-copilot", version: "0.1.0" };
-  const server = new McpServer(info, {
+  const server = new CopilotServer(request, {
     instructions: renderAssistantInstructions("mcp", { card, editGuidance }),
     capabilities: { tools: {}, ...(card ? { resources: {} } : {}) },
     maxToolInputElements: 10000

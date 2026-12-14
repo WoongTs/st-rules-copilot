@@ -46,12 +46,6 @@ import { originalBody } from "./mcp-beta/source";
 import { PreviewError, validBody } from "./mcp-beta/preview";
 import type { McpServer as McpServerInstance } from "@modelcontextprotocol/sdk/server/mcp.js";
 
-type McpServerConstructor = new (
-  ...args: ConstructorParameters<
-    typeof import("@modelcontextprotocol/sdk/server/mcp.js").McpServer
-  >
-) => McpServerInstance;
-
 const mcpToolNames: FlowToolNames = {
   listLocations: toolNames.listLocations,
   listDevices: toolNames.listDevices,
@@ -87,34 +81,27 @@ export async function handleMcpRequest(
   env: Env,
   ctx: ExecutionContext
 ): Promise<Response> {
-  const { handleEditorSession, wantsEditorSession } = await import("./mcp-beta/handler");
-  if (await wantsEditorSession(request)) return handleEditorSession(request, env);
+  // All remote clients use the same editor tools, even when the host negotiates
+  // different presentation capabilities for discovery and execution.
+  if (env.AUTHENTICATED_CONNECTION_ID || request.headers.has("mcp-session-id")) {
+    const { handleEditorSession } = await import("./mcp-beta/handler");
+    return handleEditorSession(request, env);
+  }
 
-  const [{ createMcpHandler }, { McpServer }] = await Promise.all([
+  // Cookie-only web requests retain the original API. A browser cookie is not
+  // an OAuth grant and cannot start or use the editor's MCP sessions.
+  const [{ createMcpHandler }, { CopilotServer }] = await Promise.all([
     import("agents/mcp"),
-    import("@modelcontextprotocol/sdk/server/mcp.js")
+    import("./mcp-beta/copilot-server")
   ]);
   const connectionId = await maybeConnection(request, env);
-  const server = createServer(McpServer, env, request, connectionId);
-  return createMcpHandler(server)(request, env, ctx);
-}
-
-function createServer(
-  McpServer: McpServerConstructor,
-  env: Env,
-  request: Request,
-  connectionId: string | null
-): McpServerInstance {
-  const server = new McpServer({
-    name: "smartthings-rules-copilot",
-    version: "0.1.0"
-  }, {
+  const server = new CopilotServer(request, {
     instructions: mcpServerInstructions,
     maxToolInputElements: 10000
   });
 
-  registerCopilotTools(server, env, request, connectionId);
-  return server;
+  registerCopilotTools(server, env, request, connectionId, "browser");
+  return createMcpHandler(server)(request, env, ctx);
 }
 
 export function registerCopilotTools(
@@ -122,7 +109,7 @@ export function registerCopilotTools(
   env: Env,
   request: Request,
   connectionId: string | null,
-  profile: "stable" | "editor" = "stable"
+  profile: "browser" | "editor"
 ) {
   const editor = profile === "editor";
   // MCP Apps hosts enforce visibility. Only the two read-only tools registered

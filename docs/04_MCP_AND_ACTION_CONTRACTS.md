@@ -3,7 +3,7 @@
 ## 계약 원칙
 
 - 공통 12개 작업의 MCP tool 이름과 GPT Actions `operationId`는 동일하다.
-  `getReconnectLink`는 MCP 전용 추가 도구이며 Actions 계약에는 포함하지 않는다.
+  `getReconnectLink`와 `previewRuleChange`는 MCP 전용이다. `getRuleEditorOptions`는 카드만 사용한다.
 - 룰을 비활성화한 뒤 다시 활성화하는 요청에서 HTTP 422가 발생해 두 MCP 경로의 상태 변경을 일시 중단했다.
   `ai-instructions.ts`의 `mcpRuleStatusChangesPaused`가 켜져 있으면 `setRuleStatusConfirmed`를 등록하지 않는다.
   이전 목록을 기억한 클라이언트가 직접 호출해도 SmartThings 요청은 발생하지 않는다.
@@ -27,9 +27,11 @@ client별 PKCE 정책은 `02_CLOUDFLARE_ARCHITECTURE.md`, 보안 경계는
 
 ### 대화형 룰 편집기
 
-기존 `/mcp`에 연결하면 초기화 시 MCP Apps HTML 지원 여부에 따라 편집기를 제공한다. 기존 OAuth 범위를 유지하며 GPT Actions의 operationId는 바뀌지 않는다. 카드 미지원 환경에서는 기존 13개 텍스트 도구를 세션 없이 사용한다.
+기존 `/mcp`에 연결하면 카드 지원 여부와 관계없이 `previewRuleChange`로 원본을 열고 초안을 검사할 수 있다. 기존 OAuth 범위와 GPT Actions의 operationId는 유지한다.
 
 기존 베타 경로 `/mcp/beta`는 선택적으로 운영한다. 보호 리소스 메타데이터는 `/.well-known/oauth-protected-resource/mcp/beta`에서 제공한다. 베타 주소나 `smartthings:rules:beta` 범위를 지정해 별도 동의를 받는다. 브라우저 쿠키와 과거 조회 전용 승인은 이 경로의 접근 권한을 부여하지 않는다.
+
+두 MCP 경로에서 `initialize`의 `serverInfo.icons`와 `tools/list`의 각 도구 `icons`에 같은 서버의 256×256 PNG를 제공한다. 빌드할 때 SVG 원본에서 PNG를 생성한다. 표시 여부는 클라이언트가 결정한다. 도구 실행 결과와 GPT Actions에는 이 아이콘 정보를 넣지 않는다.
 
 | 사용자 작업 | 편집기에서 사용하는 도구와 계약 |
 | --- | --- |
@@ -41,7 +43,9 @@ client별 PKCE 정책은 `02_CLOUDFLARE_ARCHITECTURE.md`, 보안 경계는
 | 카드 편집 | 앱 전용 `getRuleEditorOptions`에 장소와 `ruleId` 또는 `draftKey`를 보낸다. `kind`에 따라 기기 목록이나 선택한 컴포넌트의 기능 하나를 조회한다. |
 | 적용 | 모델 전용 `createRuleConfirmed`, `updateRuleConfirmed`, `deleteRuleConfirmed`에 정식과 같은 채팅 승인·실행 보고 절차가 적용된다. 도구 출력이 숨겨질 수 있어 승인 요청 답변에 전체 JSON을 직접 표시한다. 생성은 최종본, 수정은 원본과 최종본을 순서대로 보여 준다. 편집 키나 승인 플래그를 쓰기 도구에 보내지 않는다. |
 
-초기화에서 MCP Apps HTML을 지원하면 카드 리소스와 15개 도구를 제공한다. [MCP Apps 도구 표시 규칙](https://github.com/modelcontextprotocol/ext-apps/blob/main/specification/2026-01-26/apps.mdx#visibility)에 따라 모델에는 앱 전용 선택지 조회를 제외한 14개가 보인다. 카드는 미리보기와 선택지 조회만 요청한다. 기존 베타 경로에서 카드를 지원하지 않는 경우에만 14개 도구와 텍스트 검토를 제공한다. 세션이 발급되면 초기화 응답의 `Mcp-Session-Id`를 이후 요청에 보낸다. 세션 만료·종료·연결 불일치로 404를 받으면 다시 초기화한다.
+초기화에서 MCP Apps HTML을 지원하면 카드 리소스와 15개 도구를 제공한다. [MCP Apps 도구 표시 규칙](https://github.com/modelcontextprotocol/ext-apps/blob/main/specification/2026-01-26/apps.mdx#visibility)에 따라 모델에는 앱 전용 선택지 조회를 제외한 14개가 보인다. 카드는 미리보기와 선택지 조회만 요청한다. 카드를 지원하지 않는 환경은 같은 14개 도구로 텍스트 검토를 진행한다.
+
+OAuth 클라이언트는 초기화 응답의 `Mcp-Session-Id`를 이후 요청에 보낸다. 세션 만료·종료·연결 불일치로 404를 받으면 다시 초기화한다. 기존 `/mcp`의 세션 없는 OAuth 단일 요청은 `tools/list`, `tools/call`, `ping`에 한해 텍스트 모드를 이용한다. 전달된 세션이 유효하지 않으면 단일 요청으로 전환하지 않는다.
 
 카드의 미리보기와 기기 선택 응답은 검증된 아이콘 키를 도구 결과의 `_meta["rules-copilot/device-icons"]`에 선택적으로 담는다. 각 항목은 응답의 기기 배열 인덱스, 구성 요소 배열 인덱스, 고정 목록의 아이콘 키 순서다. 키가 없거나 호스트가 생략하면 기본 그림을 쓴다. 모델용 텍스트, `structuredContent`, `checked-rule-edit`와 GPT Actions에는 이 표시 정보를 추가하지 않는다.
 

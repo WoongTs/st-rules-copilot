@@ -7,16 +7,6 @@ import { BETA_PATH, BETA_SCOPE } from "./config";
 import { supportsCard } from "./register";
 import { createEditorServer } from "./server";
 
-// Keep standard clients without MCP Apps on their existing stateless transport.
-export async function wantsEditorSession(request: Request): Promise<boolean> {
-  if (request.headers.has("mcp-session-id")) return true;
-  if (request.method !== "POST") return false;
-  const body = await request.clone().json<{ method?: string }>().catch(() => null);
-  if (body?.method !== "initialize") return false;
-  const init = InitializeRequestSchema.safeParse(body);
-  return init.success && supportsCard(init.data.params.capabilities);
-}
-
 function reject(status: number) {
   return new Response(null, { status });
 }
@@ -53,13 +43,16 @@ export async function handleEditorSession(request: Request, env: Env): Promise<R
     const parsed = InitializeRequestSchema.safeParse(body);
     if (!parsed.success || digest || !("id" in body)) return reject(400);
     card = supportsCard(parsed.data.params.capabilities);
-  } else {
-    if (!digest) return reject(400);
+  } else if (digest) {
     if (ready && ("id" in body || !InitializedNotificationSchema.safeParse(body).success)) return reject(400);
     const session = await gate.betaSession(digest, "read");
     if (!session) return reject(404);
     if (ready ? session.ready : !session.ready && body.method !== "ping") return reject(400);
     card = session.card;
+  } else if (pathname !== "/mcp" || !["tools/list", "tools/call", "ping"].includes(body.method)) {
+    // Keep one-shot calls on the existing standard grant, with the same text
+    // tool set as a negotiated non-UI client. Never downgrade a supplied ID.
+    return reject(400);
   }
 
   // Pass only protocol headers. The SDK requires no token, cookie or query string.

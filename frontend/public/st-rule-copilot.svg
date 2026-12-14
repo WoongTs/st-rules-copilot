@@ -1,0 +1,45 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink"
+     viewBox="0 0 512 512" width="512" height="512" role="img" aria-labelledby="title">
+  <title id="title">ST Rule Copilot</title>
+  <defs>
+    <linearGradient id="blue" gradientUnits="userSpaceOnUse" x1="80" y1="48" x2="428" y2="464">
+      <stop stop-color="#348bfa"/>
+      <stop offset=".37" stop-color="#2867ed"/>
+      <stop offset=".68" stop-color="#2054df"/>
+      <stop offset="1" stop-color="#3954d8"/>
+    </linearGradient>
+    <radialGradient id="sky" gradientUnits="userSpaceOnUse" cx="117" cy="84" r="222">
+      <stop stop-color="#38bdf8" stop-opacity=".84"/>
+      <stop offset="1" stop-color="#38bdf8" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="violet" gradientUnits="userSpaceOnUse" cx="454" cy="391" r="225">
+      <stop stop-color="#8b5cf6" stop-opacity=".72"/>
+      <stop offset="1" stop-color="#8b5cf6" stop-opacity="0"/>
+    </radialGradient>
+    <path id="spark" d="M256 12
+      C270.6 12 282.8 20.2 289.5 33.5
+      C339.5 133 379 172.5 478.5 222.5
+      C491.8 229.2 500 241.4 500 256
+      C500 270.6 491.8 282.8 478.5 289.5
+      C379 339.5 339.5 379 289.5 478.5
+      C282.8 491.8 270.6 500 256 500
+      C241.4 500 229.2 491.8 222.5 478.5
+      C172.5 379 133 339.5 33.5 289.5
+      C20.2 282.8 12 270.6 12 256
+      C12 241.4 20.2 229.2 33.5 222.5
+      C133 172.5 172.5 133 222.5 33.5
+      C229.2 20.2 241.4 12 256 12Z"/>
+  </defs>
+  <g id="background">
+    <use xlink:href="#spark" fill="url(#blue)"/>
+    <use xlink:href="#spark" fill="url(#sky)"/>
+    <use xlink:href="#spark" fill="url(#violet)"/>
+  </g>
+  <g id="rule" fill="#fff">
+    <path d="M256 185V233 M185 288V257A24 24 0 0 1 209 233H303A24 24 0 0 1 327 257V288"
+          fill="none" stroke="#fff" stroke-width="23"/>
+    <rect x="220" y="118" width="72" height="72" rx="9" transform="rotate(45 256 154)"/>
+    <rect x="155" y="277" width="60" height="60" rx="10"/>
+    <circle cx="327" cy="307" r="33.5"/>
+  </g>
+</svg>

@@ -121,30 +121,84 @@ function rpc(access: string, method: string, params: unknown = {}, sid = "", pat
   }, env);
 }
 
-it("negotiates the editor on the existing standard grant and leaves text clients stateless", async () => {
+async function discoveryResult(response: Response) {
+  expect(response.status).toBe(200);
+  const body = await response.text();
+  const event = body.split(/\r?\n/).find(line => line.startsWith("data:"));
+  return JSON.parse(event ? event.slice(5) : body).result;
+}
+
+it.each([true, false])("advertises the same editor tools and icons on both grants (card=%s)", async card => {
+  const params = { ...init, capabilities: card ? init.capabilities : {} };
+  const icons = [{ src: "http://localhost/st-rule-copilot-256.png", mimeType: "image/png", sizes: ["256x256"] }];
+  for (const path of ["/mcp", BETA_PATH]) {
+    const access = await issueOAuthAccessToken(cookie, env, path === BETA_PATH ? beta : undefined);
+    const response = await rpc(access, "initialize", params, "", path);
+    expect((await discoveryResult(response)).serverInfo.icons).toEqual(icons);
+    const sid = response.headers.get("mcp-session-id") ?? "";
+    expect(sid).toBeTruthy();
+    expect((await rpc(access, "notifications/initialized", {}, sid, path)).status).toBe(202);
+    const { tools } = await discoveryResult(await rpc(access, "tools/list", {}, sid, path));
+    expect(tools).toHaveLength(card ? 15 : 14);
+    expect(tools).toContainEqual(expect.objectContaining({ name: "previewRuleChange" }));
+    for (const tool of tools) {
+      expect(tool.icons, tool.name).toEqual(icons);
+      expect(tool.inputSchema.type).toBe("object");
+    }
+    if (card) {
+      expect(tools).toContainEqual(expect.objectContaining({
+        name: "previewRuleChange", _meta: expect.objectContaining({
+          ui: { resourceUri: RESOURCE_URI, visibility: ["model", "app"] }
+        })
+      }));
+    }
+    expect(calls).toEqual([]);
+    const call = await rpc(access, "tools/call", { name: "getStatus", arguments: {} }, sid, path);
+    const status = await discoveryResult(call);
+    expect(status.structuredContent.connected).toBe(true);
+    expect(JSON.stringify(status)).not.toContain("st-rule-copilot-256.png");
+    expect(calls.splice(0)).toEqual(["GET /v1/locations"]);
+  }
+});
+
+it("keeps previewRuleChange across card discovery, text sessions and one-shot calls without enabling beta", async () => {
   delete env.MCP_BETA_ENABLED;
   const access = await issueOAuthAccessToken(cookie, env);
   const standard = (method: string, params: unknown = {}, sid = "") => rpc(access, method, params, sid, "/mcp");
-  const basic = await standard("initialize", { ...init, capabilities: {} });
-  expect(basic.status).toBe(200);
-  expect(basic.headers.has("mcp-session-id")).toBe(false);
-  const text = await (await standard("tools/list")).text();
-  expect(text).toContain("getRuleDetail");
-  expect(text).not.toMatch(/previewRuleChange|getRuleEditorOptions|setRuleStatusConfirmed/);
-
   const opened = await standard("initialize", init);
-  expect(await opened.json()).toMatchObject({ result: { serverInfo: { name: "smartthings-rules-copilot" } } });
+  const icons = [{ src: "http://localhost/st-rule-copilot-256.png", mimeType: "image/png", sizes: ["256x256"] }];
+  expect((await discoveryResult(opened)).serverInfo).toEqual({ name: "smartthings-rules-copilot", version: "0.1.0", icons });
   const sid = opened.headers.get("mcp-session-id")!;
   expect(sid).toBeTruthy();
   expect((await standard("notifications/initialized", {}, sid)).status).toBe(202);
-  const tools = await (await standard("tools/list", {}, sid)).json<{ result: { tools: Array<{ name: string }> } }>();
-  const names = tools.result.tools.map(t => t.name);
+  const { tools } = await discoveryResult(await standard("tools/list", {}, sid));
+  for (const tool of tools) expect(tool.icons).toEqual(icons);
+  const names = tools.map((tool: { name: string }) => tool.name);
   expect(names).toHaveLength(15);
   expect(names).toEqual(expect.arrayContaining(["previewRuleChange", "getRuleEditorOptions", "createRuleConfirmed"]));
   expect(names).not.toContain("setRuleStatusConfirmed");
-  expect(await (await standard("tools/call", {
-    name: "previewRuleChange", arguments: { locationId: "home", ruleId: "rule" }
-  }, sid)).json()).toMatchObject({ result: { structuredContent: { check: { basis: "original", referencesOk: true } } } });
+  const open = { name: "previewRuleChange", arguments: { locationId: "home", ruleId: "rule" } };
+  const original = await discoveryResult(await standard("tools/call", open, sid));
+  expect(original.structuredContent.check).toMatchObject({ basis: "original", referencesOk: true });
+
+  const textSession = await standard("initialize", { ...init, capabilities: {} });
+  const textId = textSession.headers.get("mcp-session-id")!;
+  expect(textId).toBeTruthy();
+  expect((await standard("tools/list", {}, textId)).status).toBe(400);
+  expect((await standard("notifications/initialized", {}, textId)).status).toBe(202);
+  for (const id of [textId, ""]) {
+    const list = await discoveryResult(await standard("tools/list", {}, id));
+    expect(list.tools.map((tool: { name: string }) => tool.name)).toEqual(names.filter((name: string) => name !== "getRuleEditorOptions"));
+    const result = await discoveryResult(await standard("tools/call", open, id));
+    expect(result.structuredContent.original).toEqual(original.structuredContent.original);
+    expect(result.structuredContent.check.basis).toBe("original");
+    expect(result.content[0].text).toContain("```json");
+  }
+  calls.length = 0;
+  expect((await standard("tools/call", open, crypto.randomUUID())).status).toBe(404);
+  expect((await standard("tools/call", open, "invalid")).status).toBe(404);
+  expect((await standard("resources/read", { uri: RESOURCE_URI })).status).toBe(400);
+  expect(calls).toEqual([]);
 });
 
 it("separates editor sessions even for the same PAT connection across both OAuth grants", async () => {
@@ -183,7 +237,7 @@ it("assigns separate discovery documents and challenges even with a browser cook
   expect((await workerRequest(CARD_ASSET, undefined, env)).status).toBe(404);
   const openapi = await (await workerRequest("/action/openapi.json", undefined, env)).text();
   expect(openapi).toContain(SMARTTHINGS_RULES_SCOPE);
-  expect(openapi).not.toMatch(/smartthings:rules:(?:preview|beta)|previewRuleChange|getRuleEditorOptions/);
+  expect(openapi).not.toMatch(/smartthings:rules:(?:preview|beta)|previewRuleChange|getRuleEditorOptions|st-rule-copilot-256\.png/);
 });
 
 it("rejects mixed grants, foreign resources and ambiguous audiences", async () => {
