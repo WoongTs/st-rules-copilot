@@ -74,7 +74,7 @@ export function registerRulePreview(server: McpServer, source: PreviewSource, ca
       const text = [headline, ...reviewHint, ...(card ? issues : [textReview(result, view)])].join("\n\n");
       return {
         content: [{ type: "text" as const, text }],
-        ...(card && icons?.length ? { _meta: { [CARD_ICONS]: icons } } : {}),
+        ...(icons?.length ? { _meta: { [CARD_ICONS]: icons } } : {}),
         structuredContent: view ? { ...result, check: { ...result.check, basis: view } } : result
       };
     } catch (error) {

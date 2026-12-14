@@ -54,7 +54,7 @@ beforeEach(async () => {
     if (url.pathname === "/v1/rules/rule") return Response.json(rule);
     if (url.pathname === "/v1/devices") return Response.json({ items: [{
       deviceId: "dev-1", locationId: "home", label: "거실등",
-      components: [{ id: "main", capabilities: [{ id: "switch", version: 1 }] }]
+      components: [{ id: "main", icon: "oneui/oic.d.light", capabilities: [{ id: "switch", version: 1 }] }]
     }] });
     throw Error("Unexpected path");
   });
@@ -180,6 +180,9 @@ it("keeps previewRuleChange across card discovery, text sessions and one-shot ca
   const open = { name: "previewRuleChange", arguments: { locationId: "home", ruleId: "rule" } };
   const original = await discoveryResult(await standard("tools/call", open, sid));
   expect(original.structuredContent.check).toMatchObject({ basis: "original", referencesOk: true });
+  const deviceIcons = "rules-copilot/device-icons";
+  expect(original._meta?.[deviceIcons]).toEqual([[0, 0, "oneui/oic.d.light"]]);
+  expect(JSON.stringify(original.structuredContent)).not.toContain("oneui/");
 
   const textSession = await standard("initialize", { ...init, capabilities: {} });
   const textId = textSession.headers.get("mcp-session-id")!;
@@ -189,9 +192,12 @@ it("keeps previewRuleChange across card discovery, text sessions and one-shot ca
   for (const id of [textId, ""]) {
     const list = await discoveryResult(await standard("tools/list", {}, id));
     expect(list.tools.map((tool: { name: string }) => tool.name)).toEqual(names.filter((name: string) => name !== "getRuleEditorOptions"));
+    const start = calls.length;
     const result = await discoveryResult(await standard("tools/call", open, id));
-    expect(result.structuredContent.original).toEqual(original.structuredContent.original);
-    expect(result.structuredContent.check.basis).toBe("original");
+    expect(calls.slice(start)).toEqual(["GET /v1/locations", "GET /v1/rules/rule", "GET /v1/devices"]);
+    expect(result._meta?.[deviceIcons]).toEqual(original._meta[deviceIcons]);
+    expect(result.structuredContent).toEqual(original.structuredContent);
+    expect(JSON.stringify(result.content)).not.toContain("oneui/");
     expect(result.content[0].text).toContain("```json");
   }
   calls.length = 0;

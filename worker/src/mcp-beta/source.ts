@@ -126,12 +126,14 @@ export function workerPreviewSource(env: Env, connectionId: string, card = false
       const candidate = input.ruleJson ?? original;
       if (!candidate) throw new PreviewError("룰 초안이 필요합니다.");
       const scanned = scanDraft(locationId, candidate, original);
-      const selection = scanned.ids.size ? await inventory(client, locationId, card) : { devices: [], full: [], devicesComplete: true };
+      // A host can render this result in a card even when it called the tool
+      // through a text session. Reuse the inventory read for display metadata.
+      const selection = scanned.ids.size ? await inventory(client, locationId, true) : { devices: [], full: [], devicesComplete: true };
       const { full, ...validation } = selection;
       const result = previewFromSource(input, {
         target, original, scanned, inventory: { locations, locationsComplete, ...validation }
       });
-      return card ? { ...result, icons: cardIcons(result.devices, full) } : result;
+      return { ...result, icons: cardIcons(result.devices, full) };
     },
     async options(input) {
       const client = await clientFor(input);

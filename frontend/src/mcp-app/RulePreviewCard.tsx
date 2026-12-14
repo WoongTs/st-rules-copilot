@@ -134,6 +134,8 @@ export function RulePreviewCard({ result: initial, allowEdit = false, readOption
     [original, draft, changes, originalProjection, projection]);
   const sharedBaseline = useMemo(() => original === checked || !diffRule(original, checked).length, [original, checked]);
   const combinedReview = sharedBaseline && edited && !showingReceipt;
+  const showEditJump = edited && !locked && !showingReceipt;
+  const showSummary = review.length === 1 || (review.length > 1 && !combinedReview) || (creating && edited);
   const first = review.length === 1
     ? cardSummary(review[0], describeChange(review[0], original, draft, projection, originalProjection))
     : null;
@@ -298,13 +300,13 @@ export function RulePreviewCard({ result: initial, allowEdit = false, readOption
         </div>
       </div>
       {editor.nameForm}
-      {(!creating || review.length > 0 || edited) && <p className="editor-preview-summary" aria-live="polite">
+      {(showSummary || showEditJump) && <p className="editor-preview-summary" aria-live="polite">
         {review.length > 1 ? !combinedReview && <span>{beforeLabel} 대비 변경 {review.length}건</span> :
-          !first ? (creating ? "처음 초안과 같은 내용입니다." : "원본과 같은 내용입니다.") : first.raw ?
+          !first ? creating && "처음 초안과 같은 내용입니다." : first.raw ?
           "변경된 부분을 아래에서 확인하세요." :
           <><strong>{first.title}</strong>
             <span className="preview-values"><del>{first.before}</del> → <ins>{first.after}</ins></span></>}
-        {edited && !locked && !showingReceipt && <button type="button" className="editor-preview-jump"
+        {showEditJump && <button type="button" className="editor-preview-jump"
           aria-controls={prefix + "finish"} onClick={jumpToEdits}>이번 편집 {directReview.length}건 확인<ArrowDown size={14} aria-hidden="true" /></button>}
       </p>}
     </header>
