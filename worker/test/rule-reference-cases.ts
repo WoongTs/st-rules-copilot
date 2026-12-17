@@ -73,6 +73,9 @@ export const searchQueries: Record<string, string[]> = {
     "level drops below threshold", "밝기가 50 미만으로 내려가는 순간", "기준 미만으로 바뀌면",
     "변할 때"
   ],
+  "contact-motion-independent": ["문이 열리면 현관등을 켜고 움직임이 감지되면 스탠드를 켜 줘", "독립된 두 조건", "independent triggers in one rule"],
+  "contact-entry-level-chain": ["문 열림 후 밝기가 바뀌면 다른 조명에 복사", "문이 열리면 온도를 읽어 줘", "연쇄 실행", "복수 트리거"],
+  "two-sensor-value-changes": ["changes.operand", "속성값 변화"],
   "contact-opens-switch-on": ["turn the lights on when door opens"],
   "motion-active-switch-on": [
     "모션 감지하면 불 켜기", "모션 센서에 움직임이 잡힐 때 조명을 켜줘", "when motion becomes active",

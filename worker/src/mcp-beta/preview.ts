@@ -46,6 +46,9 @@ export function parsePreview(input: z.infer<typeof inputSchema>): PreviewRequest
 }
 
 const noticeText: Record<RuleAdvice["code"], string> = {
+  CHANGE_DEVICE: "기기 값 변화는 changes.operand.device에 둡니다. 조건 id는 changes.id에 둡니다.",
+  CHANGE_COMPARISON: "changes.operand에는 값 하나를 둡니다. 비교라면 changes.equals 또는 changes.greaterThan 아래에 left와 right를 넣으세요.",
+  NUMBER_OPERAND: "숫자 피연산자에는 정수면 integer, 소수면 decimal을 사용하세요.",
   CHECK_TOGGLE_TARGET: "토글 대상의 기기와 기능을 확인하세요.",
   CHECK_DATETIME_LOCATION: "일시 조건의 장소가 룰의 장소와 다릅니다.",
   MISSING_OPERAND: "비교할 값이 빠졌습니다.",

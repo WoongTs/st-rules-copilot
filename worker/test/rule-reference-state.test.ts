@@ -9,7 +9,7 @@ const recheck = "contact-open-sleep-recheck";
 
 describe("state transitions and elapsed time in reference searches", () => {
   it.each([
-    "switch turns off", "스위치가 꺼지는 순간", "changes.operand", "switch state changes",
+    "switch turns off", "스위치가 꺼지는 순간", "switch state changes", "스위치 상태가 바뀔 때마다",
     "밝기가 50 이상으로 유지되면", "밝기가 50 이상으로 바뀌면", "밝기 50 초과 시 항상",
     "문이 5분간 계속 열려 있으면", "door remains open for five minutes",
     "스위치가 켜진 상태로 25시간 유지되면"

@@ -28,7 +28,8 @@ export interface RuleJsonReferenceCheckResponse {
 
 export interface RuleAdvice {
   code: "CHECK_TOGGLE_TARGET" | "CHECK_DATETIME_LOCATION" | "MISSING_OPERAND" |
-    "INVALID_TRIGGER" | "EXPECTED_ACTION_ARRAY" | "INVALID_LITERAL_TYPE" | "INVALID_INTERVAL_UNIT" | "MISPLACED_BRANCH";
+    "INVALID_TRIGGER" | "EXPECTED_ACTION_ARRAY" | "INVALID_LITERAL_TYPE" | "INVALID_INTERVAL_UNIT" | "MISPLACED_BRANCH" |
+    "CHANGE_DEVICE" | "CHANGE_COMPARISON" | "NUMBER_OPERAND";
   suggestedPath?: string;
   path: string;
 }
@@ -200,6 +201,9 @@ function collectAdvice(role: Role, value: UnknownRecord, path: string, scan: Rul
       if (keys.length !== 1) break;
       const key = keys[0];
       const literal = value[key];
+      if (key === "number" && Number.isFinite(literal)) {
+        scan.advice.push({ code: "NUMBER_OPERAND", path: path + ".number" });
+      }
       if ((key === "integer" && !Number.isInteger(literal)) ||
           (key === "decimal" && !Number.isFinite(literal)) ||
           (key === "boolean" && typeof literal !== "boolean") ||
@@ -207,6 +211,19 @@ function collectAdvice(role: Role, value: UnknownRecord, path: string, scan: Rul
         scan.advice.push({ code: "INVALID_LITERAL_TYPE", path: `${path}.${key}` });
       }
       break;
+    }
+  }
+  if ((role === "if" || role === "condition") && isRecord(value.changes) && scan.advice.length < MAX_ADVICE) {
+    const change = value.changes;
+    const keys = Object.keys(change).filter(key => key !== "id");
+    if (keys.length !== 1) return;
+    if (keys[0] === "device" && isRecord(change.device) && Array.isArray(change.device.devices)) {
+      scan.advice.push({ code: "CHANGE_DEVICE", path: path + ".changes.device" });
+    }
+    const operand = change.operand;
+    if (keys[0] === "operand" && isRecord(operand) && Object.keys(operand).length === 2 &&
+        Object.hasOwn(operand, "left") && Object.hasOwn(operand, "right")) {
+      scan.advice.push({ code: "CHANGE_COMPARISON", path: path + ".changes.operand" });
     }
   }
 }

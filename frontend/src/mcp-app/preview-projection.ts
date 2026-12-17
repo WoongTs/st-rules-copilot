@@ -11,6 +11,7 @@ export function previewProjection(devices: PreviewDevice[], data?: Pick<CommandD
   const unit = temperatureUnitsFor(devices);
   return (body: RuleJson) => {
     const raw = projectRule(body, { deviceNames: names });
-    return data ? displayFromContext(raw, body, data, compileScalar, unit) : displayFlow(raw, body, undefined, unit);
+    return data ? displayFromContext(raw, body, data, compileScalar, unit)
+      : displayFlow(raw, body, undefined, unit, id => Object.hasOwn(names, id) ? names[id] : undefined);
   };
 }

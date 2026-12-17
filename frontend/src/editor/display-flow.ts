@@ -26,7 +26,7 @@ export function temperatureUnitsFor(devices: Pick<DeviceSummary, "deviceId" | "t
 
 /** No lookup or schema compiler is needed to render existing values. */
 export function displayFlow(projection: RuleProjection, rule: RuleJson, displayCommand?: (command: RuleCommandDisplay) => RuleCommandDisplay,
-  displayUnit?: (literal: ConditionLiteral) => string | undefined): RuleProjection {
+  displayUnit?: (literal: ConditionLiteral) => string | undefined, deviceName?: (id: string) => string | undefined): RuleProjection {
   const conditions = (items: RuleCondition[]): RuleCondition[] => items.map(condition => {
     const literals = displayUnit ? condition.literals?.map(l => ({ ...l, unit: displayUnit(l) })) : condition.literals;
     return { ...condition, literals, terms: condition.terms?.map((term,index) => {
@@ -45,7 +45,7 @@ export function displayFlow(projection: RuleProjection, rule: RuleJson, displayC
     if (!Array.isArray(args)) return shown;
     const nightMode = soundbarNightModeLabel(command.code, args);
     if (nightMode) return { ...shown, name: nightMode, displayArguments: [] };
-    return { ...shown, displayArguments: argumentPreview(args, command.code) };
+    return { ...shown, displayArguments: argumentPreview(args, command.code, deviceName) };
   }
   const cards = (items: RuleCard[]): RuleCard[] => items.map(card => ({...card,
     sequence: visibleSequence(card.sequence, card.cards),
@@ -80,5 +80,8 @@ export function displayFromContext(projection: RuleProjection, rule: RuleJson, d
       return {...arg, value: label && choices.every(c=>c?.fields[index]?.alternatives.get(value)===label) ? label : arg.value,
         choice: choices.every(c => c && !c.reason && (c.fields[index]?.options || c.fields[index]?.kind === "boolean"))};
     })};
-  }, displayUnit);
+  }, displayUnit, id => {
+    const device = data.devices.find(d => d.deviceId === id);
+    return device && deviceDisplayName(device, data.devices);
+  });
 }

@@ -40,6 +40,17 @@ function aggregationLabel(value: JsonValue) {
   return `여러 값 처리 방식 · ${label}`;
 }
 
+/** Shared wording for a device reading in a condition or a command argument. */
+export function deviceReadingLabel(devices: string, value: RuleJson): string {
+  const attribute = attributeLabel(value.capability, value.attribute) ?? `${value.capability}.${value.attribute}`;
+  const component = value.component !== undefined && value.component !== "main"
+    ? ` · ${typeof value.component === "string" ? componentLabel(value.component) : json(value.component)}` : "";
+  let label = `${devices}${component} · ${attribute}`;
+  if (value.path !== undefined) label += ` · ${json(value.path).replace(/^"|"$/g, "")}`;
+  if (value.aggregation !== undefined) label += ` · ${aggregationLabel(value.aggregation)}`;
+  return label;
+}
+
 class Reader {
   issues: RecognitionIssue[] = [];
   private decisions = 0;
@@ -108,12 +119,7 @@ class Reader {
       if (key === "device") {
         const devices = this.devices(value.devices);
         if (!devices || typeof value.capability !== "string") return;
-        const attribute = attributeLabel(value.capability,value.attribute) ?? `${value.capability}.${value.attribute}`;
-        const component = value.component !== undefined && value.component !== "main"
-          ? ` · ${typeof value.component === "string" ? componentLabel(value.component) : json(value.component)}` : "";
-        label = `${devices}${component} · ${attribute}`;
-        if (value.path !== undefined) label += ` · ${json(value.path).replace(/^"|"$/g, "")}`;
-        if (value.aggregation !== undefined) label += ` · ${aggregationLabel(value.aggregation)}`;
+        label = deviceReadingLabel(devices, value);
       } else label = `${value.locationId === undefined ? "현재 장소" : `장소 ${json(value.locationId)}`} · ${value.attribute}`;
       if (value.trigger !== undefined) {
         label += ` (${typeof value.trigger === "string" ? triggerLabel(value.trigger) : json(value.trigger)})`;

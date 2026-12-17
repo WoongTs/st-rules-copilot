@@ -1,6 +1,7 @@
 import { DURATION_UNIT_LABELS, formatPath, getRuleValue, projectRule, type JsonValue, type RuleCard, type RuleCondition, type RuleJson, type RulePath, type RuleProjection } from "./draft-model.ts";
 import type { ReviewChange } from "./review-changes";
 import { decodeOperand } from "./operand.ts";
+import { deviceReadingLabel } from "./rule-projection.ts";
 import { durationText } from "./duration-display.ts";
 import { timeConditionSource, timeConditionText } from "./time-condition-edit.ts";
 import { attributeLabel, booleanLabel, commandValueLabel, comparisonLabel, componentLabel, conditionValueLabel, reverseComparison, triggerLabel } from "./command-labels.ts";
@@ -55,11 +56,12 @@ function operandType(operand: unknown) {
   if (keys.length === 1 && (operand.type === undefined || operand.type === keys[0])) return keys[0];
 }
 
-function literal(operand: unknown, code?: string, index = 0): string | undefined {
+function argumentValue(operand: unknown, deviceName?: DeviceName, code?: string, index = 0): string | undefined {
   if (!isRecord(operand)) return;
   const kind = operandType(operand);
   if (!kind) return;
   const value = operand[kind];
+  if (kind === "device") return readingLabel(value, deviceName);
   if ((kind === "string" && typeof value === "string") || (kind === "boolean" && typeof value === "boolean")
     || (kind === "integer" && Number.isSafeInteger(value)) || (kind === "decimal" && Number.isFinite(value))) {
     if (code) {
@@ -108,19 +110,37 @@ export function executeMessage(args: JsonValue | undefined) {
   };
 }
 
+type DeviceName = (id: string) => string | undefined;
+const readingFields = new Set(["devices", "component", "capability", "attribute", "path", "aggregation", "trigger"]);
+const nonempty = (v: unknown): v is string => typeof v === "string" && v.trim().length > 0;
+
+// Only render a reference. Never turn the source into a scalar or fetch its status.
+function readingLabel(source: unknown, deviceName?: DeviceName): string | undefined {
+  if (!isRecord(source)) return;
+  const { devices, component, capability, attribute, trigger, path, aggregation } = source;
+  if (!Array.isArray(devices) || !devices.length || !devices.every(nonempty) ||
+    !nonempty(capability) || !nonempty(attribute) || (component !== undefined && !nonempty(component)) ||
+    (path !== undefined && !nonempty(path)) || (aggregation !== undefined && !nonempty(aggregation)) ||
+    (trigger !== undefined && trigger !== "Always" && trigger !== "Never" && trigger !== "Auto") ||
+    Object.keys(source).some(key => !readingFields.has(key))) return;
+  const names = devices.map(id => deviceName?.(id) || `기기명 미확인 (${id})`).join(", ");
+  const label = deviceReadingLabel(names, source as RuleJson);
+  return trigger ? `${label} (${triggerLabel(trigger)})` : label;
+}
+
 /** Each argument keeps its array position, even when only the raw operand is understood. */
-export function argumentPreview(args: unknown, code?: string): ArgumentPreview[] {
+export function argumentPreview(args: unknown, code?: string, deviceName?: DeviceName): ArgumentPreview[] {
   if (args === undefined) return [];
   if (!Array.isArray(args)) return [{ value: "설정값 확인", raw: true }];
   const previews: ArgumentPreview[] = [];
   args.slice(0, 6).forEach((arg, index) => {
-    const scalar = literal(arg, code, index);
-    if (scalar !== undefined) { previews.push({ value: scalar }); return; }
+    const label = argumentValue(arg, deviceName, code, index);
+    if (label !== undefined) { previews.push({ value: label }); return; }
     if (isRecord(arg) && operandType(arg) === "map" && isRecord(arg.map)) {
       const entries = Object.entries(arg.map);
       if (entries.length) {
         for (const [key, operand] of entries.slice(0, 4)) {
-          const value = literal(operand);
+          const value = argumentValue(operand, deviceName);
           previews.push(value === undefined ? { key, value: "원문 확인", raw: true } : { key, value });
         }
         if (entries.length > 4) previews.push({ value: `맵의 나머지 ${entries.length - 4}개 · 원문 확인`, raw: true });

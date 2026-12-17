@@ -720,11 +720,35 @@ function stateReferences(): RuleReference[] {
   ];
 }
 
+const independent = "contact-motion-independent";
+const chain = "contact-entry-level-chain";
+const multiStartSource = {
+  sourceName: PROJECT_TEMPLATE_SOURCE, sourceUrl: SMARTTHINGS_RULES_GUIDE,
+  sourceExamplePath: "Rules / Conditions / changes, device operands and commands",
+  patternKind: "derived" as const, constructs: ["if", "command"]
+};
+
+function ref(id: string, capability: string, attribute: string, trigger: "Always" | "Never" = "Always") {
+  return { device: { devices: [id], component: "main", capability, attribute, trigger } };
+}
+
+function send(target: string, capability: string, command: string, args?: unknown[]) {
+  return { command: { devices: [target], commands: [
+    { component: "main", capability, command, ...(args && { arguments: args }) }
+  ] } };
+}
+
+function onEntry(id: string, device: string, capability: string, attribute: string, value: string, action: ReturnType<typeof send>) {
+  return { if: {
+    changes: { id, ...deviceEquals(device, capability, attribute, value, "Always") }, then: [action]
+  } };
+}
+
 export const RULE_REFERENCE_CATALOG: readonly RuleReference[] = [
   {
     id: "contact-opens-switch-on",
     title: "Contact opens -> switch on",
-    summary: "문/창 contactSensor가 open이면 switch 장치를 켜는 기본 if + equals + command 패턴.",
+    summary: "단일 시작 · 문/창 contactSensor가 open이면 switch 장치를 켜는 기본 if + equals + command 패턴.",
     sourceName: PROJECT_TEMPLATE_SOURCE,
     sourceUrl: SMARTTHINGS_RULES_GUIDE,
     sourceExamplePath: "Rules guide / Conditions / equals + Actions / command",
@@ -741,7 +765,8 @@ export const RULE_REFERENCE_CATALOG: readonly RuleReference[] = [
       "window opens",
       "contact opens",
       "when door opens turn on light",
-      "turn on lights when a door opens"
+      "turn on lights when a door opens",
+      "문이 열릴 때", "문 열릴 때마다"
     ],
     constructs: ["if", "command"],
     triggerCapabilities: ["contactSensor"],
@@ -751,6 +776,8 @@ export const RULE_REFERENCE_CATALOG: readonly RuleReference[] = [
     commands: ["on"],
     requiredContext: ["contactSensor deviceId", "switch deviceId"],
     mappingNotes: [
+      "한 룰에서 문 열림과 움직임에 각각 반응하면 " + independent + " 예시의 changes.equals 두 개를 사용합니다.",
+      "문 열림 뒤 명령의 결과가 바뀔 때 후속 동작을 하려면 " + chain + " 예시를 확인합니다.",
       "contactSensor 상태 비교는 device operand의 capability=contactSensor, attribute=contact를 사용한다.",
       "open 상태 비교는 right.string=\"open\" 형태를 사용한다.",
       "별도 trigger 필드를 지정하지 않는 기본 equals 예시다.",
@@ -796,7 +823,7 @@ export const RULE_REFERENCE_CATALOG: readonly RuleReference[] = [
   {
     id: "motion-active-switch-on",
     title: "Motion active -> switch on",
-    summary: "motionSensor가 active이면 switch 장치를 켜는 motion 기반 if + equals + command 패턴.",
+    summary: "단일 시작 · motionSensor가 active이면 switch 장치를 켜는 motion 기반 if + equals + command 패턴.",
     sourceName: PROJECT_TEMPLATE_SOURCE,
     sourceUrl: SMARTTHINGS_RULES_GUIDE,
     sourceExamplePath: "Rules guide / Conditions / equals + Actions / command",
@@ -813,7 +840,8 @@ export const RULE_REFERENCE_CATALOG: readonly RuleReference[] = [
       "motion becomes active",
       "when motion is detected",
       "turn on lights when motion is active",
-      "occupancy detected"
+      "occupancy detected",
+      "모션이 감지되면", "움직임이 감지되면"
     ],
     constructs: ["if", "command"],
     triggerCapabilities: ["motionSensor"],
@@ -823,6 +851,7 @@ export const RULE_REFERENCE_CATALOG: readonly RuleReference[] = [
     commands: ["on"],
     requiredContext: ["motionSensor deviceId", "switch deviceId"],
     mappingNotes: [
+      "한 룰에서 문 열림과 움직임에 각각 반응하면 " + independent + " 예시의 changes.equals 두 개를 사용합니다.",
       "motionSensor 상태 비교는 capability=motionSensor, attribute=motion를 사용한다.",
       "active 상태 비교는 right.string=\"active\" 형태를 사용한다.",
       "motion active가 Rule을 시작하는 단일 조건일 때 쓰는 예시다.",
@@ -863,6 +892,48 @@ export const RULE_REFERENCE_CATALOG: readonly RuleReference[] = [
         }
       ]
     }
+  },
+  {
+    ...multiStartSource, id: independent, title: "Independent door and motion triggers in one Rule",
+    summary: "한 룰에서 두 동작을 독립 실행. 문이 열리면 조명 A만, 움직임이 시작되면 조명 B만 켭니다. 각각 changes.equals를 씁니다.",
+    tags: ["independent-starts", "multiple-triggers", "changes", "contact", "motion"],
+    aliases: ["문 열림과 움직임", "문 열림과 움직임 감지", "문과 모션", "두 조건을 각각", "서로 독립적으로", "독립된 두 조건",
+      "복수 트리거 독립 실행", "여러 시작 조건을 따로 처리", "한 룰 두 조건", "두 개의 if", "분기 두 개",
+      "각각 다른 조명", "independent triggers", "separate actions"],
+    triggerCapabilities: ["contactSensor", "motionSensor"], actionCapabilities: ["switch"],
+    conditions: ["changes", "equals"], operands: ["device", "string"], commands: ["on"],
+    requiredContext: ["contact sensor", "motion sensor", "two distinct lights"],
+    mappingNotes: [
+      "문이 열린 채 움직임이 시작되면 B만 켭니다. 움직임이 계속될 때 문을 열면 A만 켭니다.",
+      "두 센서 모두 Always로 룰을 시작합니다. 각 if에서 고유한 changes.id와 changes.equals로 자기 조건이 참이 된 순간만 검사합니다.",
+      "한 센서가 다른 동작의 선행조건이면 button-press-with-switch-precondition, 첫 명령의 결과로 이어지면 " + chain + " 예시를 확인합니다."
+    ],
+    example: { name: "Independent entry lights", actions: [
+      onEntry("door", "<contactId>", "contactSensor", "contact", "open", send("<lightA>", "switch", "on")),
+      onEntry("motion", "<motionId>", "motionSensor", "motion", "active", send("<lightB>", "switch", "on"))
+    ] }
+  }, {
+    ...multiStartSource, id: chain, title: "Two starts in one Rule, including a change caused by the first command",
+    summary: "연쇄 실행 · 첫 명령의 결과가 바뀌면 다음 동작이 시작됩니다. 문이 열리는 순간만 감지해 반복을 막습니다. changes.equals → changes.operand.",
+    tags: ["changes", "multiple-triggers", "chain", "contact", "level"],
+    aliases: ["연쇄 실행", "여러 시작 조건", "복수 트리거", "다른 신호로 재실행", "명령 결과", "후속 동작", "완료 신호",
+      "multiple triggers", "event chain", "changes.operand", "changes.equals"],
+    triggerCapabilities: ["contactSensor", "switchLevel"], actionCapabilities: ["switchLevel"],
+    conditions: ["changes", "equals"], operands: ["device", "string", "integer"], commands: ["setLevel"],
+    requiredContext: ["contact sensor", "two distinct dimmable lights", "requested brightness"],
+    mappingNotes: [
+      "문이 열리는 순간에는 changes.equals를 씁니다. 문이 열린 채 밝기가 변하면 두 번째 if만 실행합니다.",
+      "문이 열릴 때 현재 값을 읽기만 하면 인자에 Never를 쓰고, 별도의 결과 이벤트가 필요할 때만 두 번째 if를 둡니다.",
+      "두 if는 서로 다른 시작 신호에 반응합니다. 두 번째는 수동 밝기 변경에도 반응하며 실제 밝기 변화가 없으면 시작되지 않습니다.",
+      "각 changes에 고유 id를 둡니다. 값 변화는 operand.device에 연결하고 비교식에는 left와 right를 둡니다. 명령 인자의 밝기 조회는 Never입니다.",
+      "A와 B는 서로 다른 조명입니다. 독립된 센서 두 개에 각각 반응하면 " + independent + " 예시를 확인합니다."
+    ],
+    example: { name: "Mirror a changed light level", actions: [
+      onEntry("open", "<contactId>", "contactSensor", "contact", "open",
+        send("<lightA>", "switchLevel", "setLevel", [{ integer: 60 }])),
+      { if: { changes: { id: "level", operand: ref("<lightA>", "switchLevel", "level") },
+        then: [send("<lightB>", "switchLevel", "setLevel", [ref("<lightA>", "switchLevel", "level", "Never")])] } }
+    ] }
   },
   {
     id: "motion-inactive-remains-switch-off",
@@ -1833,7 +1904,23 @@ export const RULE_REFERENCE_CATALOG: readonly RuleReference[] = [
   humidityReference("greaterThanOrEquals"),
   ...logicReferences(),
   ...stateReferences(),
-  ...branchReferences()
+  ...branchReferences(),
+  {
+    ...multiStartSource, id: "two-sensor-value-changes", title: "Either sensor changes value",
+    summary: "두 조도 센서 중 어느 쪽 값이든 바뀌면 표시등을 켭니다. or로 두 changes.operand를 연결합니다.",
+    tags: ["changes", "value-change", "or", "sensor"], aliases: ["속성값 변화", "둘 중 하나가 변하면", "changes.operand", "either sensor changes"],
+    triggerCapabilities: ["illuminanceMeasurement"], actionCapabilities: ["switch"],
+    conditions: ["or", "changes"], operands: ["device"], commands: ["on"],
+    requiredContext: ["two illuminance sensors", "indicator switch"],
+    mappingNotes: [
+      "두 센서 모두 시작 신호이므로 각각 Always를 둡니다. 현재 값만 필요한 센서는 시작 조건에 추가하지 말고 Never로 읽습니다.",
+      "변화 방향을 가리지 않을 때 changes.operand.device를 사용합니다. 특정 값으로 바뀌는 시점에는 changes.equals를 사용합니다."
+    ],
+    example: { name: "Indicate either sensor change", actions: [{ if: {
+      or: ["a", "b"].map(id => ({ changes: { id, operand: ref("<sensor-" + id + ">", "illuminanceMeasurement", "illuminance") } })),
+      then: [send("<indicator>", "switch", "on")]
+    } }] }
+  }
 ];
 
 // Index only positive metadata. Notes often describe when to use a different
@@ -1867,6 +1954,13 @@ export function searchRuleReferences(
     .sort((left, right) => {
       if (right.score.value !== left.score.value) {
         return right.score.value - left.score.value;
+      }
+      // Index placement helps discovery. Keep single-start examples first for
+      // equally good filter matches when no narrative requested multiple starts.
+      if (hasFilters && !normalized.query) {
+        const extraStart = Number(left.reference.tags.includes("multiple-triggers")) -
+          Number(right.reference.tags.includes("multiple-triggers"));
+        if (extraStart) return extraStart;
       }
       return left.index - right.index;
     })
@@ -1986,8 +2080,9 @@ function executionIntent(query: string, measurement: string | undefined, compari
     return { timing: "remains" };
   }
 
-  const anyValue = /\bchanges\.operand\b|(?:상태|값)이?\s*바뀔\s*때마다|\bswitch (?:state changes|changes state)\b/u.test(query);
-  if (anyValue) return { timing: "changes", pattern: { field: "tags", value: "value-change" } };
+  const anyValue = /\bchanges\.operand\b|(?:상태|값)(?:이|가)?\s*바뀔\s*때마다|\bswitch (?:state changes|changes state)\b/u.test(query);
+  if (anyValue) return { timing: "changes", measurement: switchState ? "switch" : undefined,
+    pattern: { field: "tags", value: "value-change" } };
 
   if (comparing || measurement) {
     const edge = /바뀌|바뀔|변하|변할 때|변경될 때|순간|진입|넘을 때|(?:낮아|작아|높아|커)질 때|\b(?:changes|drops|falls|rises|crosses|becomes|goes)\b/u.test(query);
@@ -2009,6 +2104,32 @@ function executionIntent(query: string, measurement: string | undefined, compari
     return { pattern: { field: "tags", value: "conditional-trigger" } };
   }
   return {};
+}
+
+// The standard scorer treats any named measurement as a trigger. In a request
+// to read a value on entry, that measurement is an argument to the action.
+function startPattern(query: string, intent: QueryIntent): QueryIntent {
+  if (intent.comparisons.size || intent.timing === "remains") return intent;
+  const byTag = (value: string): QueryIntent => ({ comparisons: intent.comparisons, pattern: { field: "tags", value } });
+  const opening = /(?:문|창)[^,.]{0,12}열(?:리면|릴|리는|림)|\b(?:door|window) opens?\b/u.test(query);
+  const motion = /움직임|모션|\bmotion\b/u.test(query);
+  const gate = /(?:문|창)[^,.]{0,12}(?:열려|닫혀|열린 상태|닫힌 상태)|\b(?:door|window) is (?:open|closed)\b/u.test(query);
+  if (motion && gate && !opening && (!intent.pattern || intent.pattern.value === "switch-on-transition")) {
+    return byTag("conditional-trigger");
+  }
+  if (intent.pattern && intent.pattern.value !== "value-change") return intent;
+  const separate = /각각|따로|독립|다른 (?:동작|조명)|\b(?:independent\w*|separate\w*)\b/u.test(query);
+  const twoActions = /켜고|끄고|켜주고|꺼주고|\b(?:and|then) when\b/u.test(query);
+  if (motion && ((opening && twoActions) || (separate && /문|창|\b(?:door|window|contact)\b/u.test(query)))) {
+    return byTag("independent-starts");
+  }
+  const followUp = /연쇄|후속|(?:결과|밝기|값)[이가]?\s*(?:바뀌|바뀔|변하|변할)|\b(?:event chain|follow[- ]up)\b/u.test(query);
+  const readout = /읽어|읽고|알려|안내|표시|\b(?:read|announce|display)\b/u.test(query);
+  if ((opening && intent.measurement && readout) ||
+      (followUp && (opening || /명령|동작|\bcommand\b/u.test(query)))) {
+    return byTag("chain");
+  }
+  return intent;
 }
 
 // Consume inclusive phrases before strict ones so e.g. "at or below" never
@@ -2077,7 +2198,7 @@ function normalizeFilters(filters: RuleReferenceSearchFilters): NormalizedFilter
   const query = normalize(filters.query ?? "");
   return {
     query,
-    intent: queryIntent(query),
+    intent: startPattern(query, queryIntent(query)),
     queryTerms: queryTermsFor(query),
     constructs: normalizeSet(filters.constructs),
     triggerCapabilities: normalizeSet(filters.triggerCapabilities),

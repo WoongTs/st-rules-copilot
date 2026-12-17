@@ -14,6 +14,25 @@ const gt = "humidity-greater-than-with-switch-precondition";
 const gte = "humidity-greater-than-or-equals-with-switch-precondition";
 
 describe("Rule reference search", () => {
+  it("links independent starts and follow-up events without changing the simple examples", () => {
+    const [door, motion, independent, chain] = RULE_REFERENCE_CATALOG;
+    expect(independent.id).toBe("contact-motion-independent");
+    expect(chain.id).toBe("contact-entry-level-chain");
+    for (const start of [door, motion]) {
+      expect(start.mappingNotes[0]).toContain(independent.id);
+      expect(start.example.actions).toHaveProperty("[0].if.equals");
+    }
+    expect(door.mappingNotes.join(" ")).toContain(chain.id);
+    expect(independent.example.actions).toMatchObject([
+      { if: { changes: { id: "door", equals: { right: { string: "open" } } } } },
+      { if: { changes: { id: "motion", equals: { right: { string: "active" } } } } }
+    ]);
+    expect(chain.example.actions).toHaveProperty("[1].if.changes.operand.device.trigger", "Always");
+    expect(chain.example.actions).toHaveProperty("[1].if.then[0].command.commands[0].arguments[0].device.trigger", "Never");
+    expect(searchRuleReferences({ query: "motion detected while the door is open" })[0].id)
+      .toBe("button-press-with-switch-precondition");
+  });
+
   it.each(Object.entries(searchQueries))("ranks %s first across paraphrases", (id, queries) => {
     for (const query of queries) {
       const [first] = searchRuleReferences({ query, limit: 1 });

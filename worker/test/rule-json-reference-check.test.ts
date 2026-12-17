@@ -288,3 +288,21 @@ describe("branch ownership and focused reference feedback", () => {
     expect(failed.guidance?.next).toMatchObject({step:"draft_rule_json", tool:toolNames.checkRuleJsonReferences});
   });
 });
+
+describe("change and numeric operand hints", () => {
+  it("keeps reference checks independent of structural hints", () => {
+    const draft = rule(
+      { if: { changes: { id: "a", device: sensor }, then: [command()] } },
+      { if: { changes: { operand: { left: { device: sensor }, right: { integer: 10 } } }, then: [command()] } },
+      { if: { greaterThan: { left: { device: sensor }, right: { number: 28 } }, then: [command()] } }
+    );
+    const result = check(draft);
+    expect(result.referencesOk).toBe(true);
+    expect(result.advice).toEqual([
+      { code: "CHANGE_DEVICE", path: "$.ruleJson.actions[0].if.changes.device" },
+      { code: "CHANGE_COMPARISON", path: "$.ruleJson.actions[1].if.changes.operand" },
+      { code: "NUMBER_OPERAND", path: "$.ruleJson.actions[2].if.greaterThan.right.number" }
+    ]);
+    expect(check(rule(command({ map: { number: { integer: 2 }, changes: { string: "device" } } }))).advice).toEqual([]);
+  });
+});
